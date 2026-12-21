@@ -6,6 +6,7 @@ dir="$CLAUDE_CONFIG_DIR"
 mode=$(cat "$dir/mode" 2>/dev/null || echo ok)
 pwd > "$dir/pwd.txt"
 env | sort > "$dir/env.txt"
+ls /dev/fd | tr '\n' ' ' > "$dir/fds.txt"
 printf '%s\n' "$@" > "$dir/args.txt"
 echo $$ > "$dir/pid.txt"
 echo run >> "$dir/runs.txt"

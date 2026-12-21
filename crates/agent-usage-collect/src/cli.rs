@@ -12,25 +12,28 @@
 //! The run ends on the `get_usage` answer, on `claude`'s end, or after `timeout`. Then it is
 //! stopped step by step, each step `grace` after the last: its input closed (a stream-json
 //! `claude` ends at the end of its input), SIGTERM to its process group, SIGKILL to its group.
-//! At most one run at a time in this process (cl_audit's queue). The executable's path is the
+//! `claude` is started with `posix_spawn` ([`crate::process::spawn`]): none of the host's other
+//! descriptors reach it and SIGTERM works whatever the host did to signals. A leader someone else
+//! reaped is never signalled (its pid may be a stranger's). A run asks "still wanted?" once it
+//! holds the gate ([`ask_if`]). At most one run at a time in this process (cl_audit's queue). The
+//! executable's path is the
 //! host's: nothing here searches for `claude` (see [`crate::locate`] for the file-only places
 //! cl_audit knows).
 
 use crate::clock::Clock;
 use crate::environment;
 use crate::locate::is_executable;
-use crate::process::{leader_ended, no_sigpipe, signal_group};
+use crate::process::{self, leader, no_sigpipe, reap, signal_group, wait_ended, Leader};
 use agent_usage_model::model::Usage;
 use agent_usage_model::usage;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::fs::DirBuilder;
+use std::fs::{DirBuilder, File};
 use std::io::{Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::io::AsRawFd;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Mutex;
@@ -63,8 +66,9 @@ pub const ARGUMENTS: [&str; 14] = [
 /// The value of `--settings` (the last argument).
 pub const SETTINGS: &str = "{\"disableAllHooks\":true}";
 
-/// The longest output line read (bytes): a longer one is dropped whole, never parsed.
-pub const LINE_MAX: usize = 1 << 20;
+/// The longest output line read (bytes): a longer one is dropped whole, never parsed. (cl_kit
+/// reads up to 4 MB a line; a `get_usage` answer is a few kilobytes.)
+pub const LINE_MAX: usize = 4 << 20;
 
 /// What a run is told.
 #[derive(Clone, Debug)]
@@ -185,8 +189,18 @@ pub fn folder_ready(config_dir: Option<&Path>) -> bool {
 /// Asks `claude` once. Blocks up to `timeout` plus the steps of stopping it: call off the
 /// host's UI thread.
 pub fn ask(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
+    ask_if(cfg, clock, || true).unwrap_or_else(Asked::failed_to_start)
+}
+
+/// Like [`ask`], but `wanted` is asked **once the run gate is held** (a run queued behind
+/// another can wait a long time, and what it was for may be over by then: the profile was
+/// switched, the reader stopped). `None`: no longer wanted, nothing was started.
+pub fn ask_if(cfg: &AskConfig, clock: &dyn Clock, wanted: impl FnOnce() -> bool) -> Option<Asked> {
     let _one_at_a_time = GATE.lock().unwrap_or_else(|p| p.into_inner());
-    run(cfg, clock)
+    if !wanted() {
+        return None;
+    }
+    Some(run(cfg, clock))
 }
 
 /// The two request lines, in the order they are written.
@@ -313,19 +327,6 @@ fn answers_usage(line: &Value) -> bool {
             == Some(USAGE_ID)
 }
 
-fn wait_ended(pid: u32, within: Duration) -> bool {
-    let until = Instant::now() + within;
-    loop {
-        if leader_ended(pid) {
-            return true;
-        }
-        if Instant::now() >= until {
-            return false;
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
-}
-
 fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
     if !is_executable(&cfg.claude) || !folder_ready(cfg.config_dir.as_deref()) {
         return Asked::failed_to_start();
@@ -338,28 +339,14 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
         .clone()
         .unwrap_or_else(environment::current);
     let env = environment::make(&base, Some(&cfg.claude), cfg.config_dir.as_deref(), true);
-    let spawned = Command::new(&cfg.claude)
-        .args(ARGUMENTS)
-        .arg(SETTINGS)
-        .env_clear()
-        .envs(env)
-        .current_dir(&work.0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn();
-    let Ok(mut child) = spawned else {
+    let mut args: Vec<&str> = ARGUMENTS.to_vec();
+    args.push(SETTINGS);
+    let Ok(child) = process::spawn(&cfg.claude, &args, &env, &work.0) else {
         return Asked::failed_to_start();
     };
-    let pid = child.id();
-    let mut stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let (Some(mut input), Some(out)) = (stdin.take(), stdout) else {
-        signal_group(pid, libc::SIGKILL);
-        let _ = child.wait();
-        return Asked::failed_to_start();
-    };
+    let pid = child.pid;
+    let mut input = File::from(child.stdin);
+    let out = File::from(child.stdout);
     no_sigpipe(input.as_raw_fd());
     let (tx, rx) = channel();
     let reader = thread::spawn(move || read_output(out, tx));
@@ -401,28 +388,30 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
         }
     }
 
-    // the stop, step by step: what ends it is said
+    // the stop, step by step: what ends it is said. A leader that is `Gone` (reaped by someone
+    // else) is never signalled: its pid may be a stranger's now (`process::signal_group`).
     let grace = cfg.grace;
-    let stop = if wait_ended(pid, Duration::ZERO) || (output_ended && wait_ended(pid, grace)) {
+    let stopped = |within: Duration| wait_ended(pid, within) != Leader::Running;
+    let stop = if stopped(Duration::ZERO) || (output_ended && stopped(grace)) {
         Stop::ByItself
     } else {
         drop(input.take()); // closes its input
-        if wait_ended(pid, grace) {
+        if stopped(grace) {
             Stop::InputClosed
         } else {
             signal_group(pid, libc::SIGTERM);
-            if wait_ended(pid, grace) {
+            if stopped(grace) {
                 Stop::Terminated
             } else {
                 signal_group(pid, libc::SIGKILL);
-                wait_ended(pid, Duration::from_secs(2));
+                stopped(Duration::from_secs(2));
                 Stop::Killed
             }
         }
     };
-    // what is left of its group (a helper holding its output) goes with it, before the leader
-    // is reaped, so the signal can never reach a pid given to someone else
-    if leader_ended(pid) {
+    // what is left of its group (a helper holding its output) goes with it, while the leader
+    // is ended and not yet reaped, so the signal can never reach a pid given to someone else
+    if leader(pid) == Leader::Ended {
         signal_group(pid, libc::SIGKILL);
     }
     // after a timeout, one more grace for the output to end, so a line it wrote as it ended is
@@ -444,7 +433,7 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
         }
     }
     drop(input);
-    let status = reap(child);
+    let status = reap(pid);
     if output_ended {
         let _ = reader.join();
     } // else: it ends when whatever holds the pipe lets go; the thread is not waited for
@@ -470,23 +459,6 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
         exit_status: status.map(|s| s.code().or_else(|| s.signal()).unwrap_or(-1)),
         signaled: status.is_some_and(|s| s.signal().is_some()),
     }
-}
-
-/// Waits for the leader (a second at most; one stuck in the kernel is reaped later, off this
-/// thread, and its status is unknown).
-fn reap(mut child: std::process::Child) -> Option<std::process::ExitStatus> {
-    let until = Instant::now() + Duration::from_secs(1);
-    loop {
-        match child.try_wait() {
-            Ok(Some(s)) => return Some(s),
-            Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(5)),
-            _ => break,
-        }
-    }
-    thread::spawn(move || {
-        let _ = child.wait();
-    });
-    None
 }
 
 #[cfg(test)]

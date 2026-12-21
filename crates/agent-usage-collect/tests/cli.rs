@@ -235,3 +235,14 @@ fn it_never_starts_what_it_should_not() {
     assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
     assert!(note(&dir, "runs.txt").is_empty(), "claude was started");
 }
+
+#[test]
+fn a_run_no_longer_wanted_once_the_gate_is_held_is_never_started() {
+    use agent_usage_collect::cli::ask_if;
+    let dir = TempDir::new("cli-unwanted");
+    let c = config(&dir, "ok");
+    assert!(ask_if(&c, &*clock(), || false).is_none());
+    assert!(note(&dir, "runs.txt").is_empty(), "claude was started");
+    assert!(ask_if(&c, &*clock(), || true).is_some());
+    assert_eq!(note(&dir, "runs.txt").lines().count(), 1);
+}
