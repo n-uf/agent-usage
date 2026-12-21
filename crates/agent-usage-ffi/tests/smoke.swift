@@ -6,9 +6,17 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data(("FAIL: " 
 
 print("agent-usage", String(cString: au_version()))
 
-guard let p = au_eval("limit.full", "{\"percent\": 99.5, \"mode\": \"display\"}") else { fail("au_eval returned NULL") }
+guard let p = au_eval("limit.full", "{\"percent\": 99.5, \"mode\": \"display\", \"now\": 1800000000}") else { fail("au_eval returned NULL") }
 let eval = String(cString: p); au_free(p)
 guard eval.contains("\"rounded100\":true") else { fail("limit.full: \(eval)") }
+
+// the reader as a handle: events in, actions out
+var readerError: UnsafeMutablePointer<CChar>? = nil
+guard let reader = au_reader_new("{\"firstFetch\": 1800000000}", &readerError), readerError == nil else { fail("au_reader_new") }
+guard let h = au_reader_handle(reader, "{\"event\": \"tick\", \"now\": 1800000000, \"statusLine\": null, \"folderThere\": true}") else { fail("au_reader_handle NULL") }
+let step = String(cString: h); au_free(h)
+guard step.contains("\"action\":\"readSignIn\"") else { fail("reader tick: \(step)") }
+au_reader_free(reader)
 
 // ---- the reference transport: the host's own URLSession ---------------------------------------
 //

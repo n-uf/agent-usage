@@ -20,8 +20,11 @@
  *  - Panics never cross the boundary.
  *  - Calls may block (network, `claude`, a file lock): call them off the UI thread. They
  *    may be called from any thread.
- *  - au_eval() is the contract/test surface (cl_audit's language-neutral cases); production
- *    reading goes through the au_claude_* and au_cache_* calls.
+ *  - au_eval() is the model's host surface: cl_audit's rules with the host's own clock and
+ *    source ("now", and "source" where numbers are read, are required; there is no default
+ *    clock). The 181 contract cases run against the model's fixed-clock form, which is not on
+ *    this ABI. Reading goes through the au_claude_* and au_cache_* calls, and the reader's
+ *    decisions through au_reader_*.
  */
 #ifndef AGENT_USAGE_H
 #define AGENT_USAGE_H
@@ -40,11 +43,53 @@ const char *au_version(void);
 void au_free(char *s);
 
 /*
- * Runs one operation of the contract: `op` is its name ("limit.full"), `input_json` its
- * input object (NULL is "{}"). Returns the operation's JSON result, or {"error": ...,
- * "kind": "unknownOp" | "badInput"}. Never NULL; release with au_free().
+ * Runs one host operation: `op` is its name ("limit.full"), `input_json` its input object
+ * (NULL is "{}"). An operation that judges a time takes "now" (seconds since 1970), and one
+ * that reads numbers from a reply takes "source" ("endpoint", "Claude Code", "status line"
+ * or the host's own word) as well; without them the call is "badInput". Returns the
+ * operation's JSON result, or {"error": ..., "kind": "unknownOp" | "badInput"}. Never NULL;
+ * release with au_free(). The operations are listed in docs/model.md.
  */
 char *au_eval(const char *op, const char *input_json);
+
+/* ---- the reader ------------------------------------------------------------------- */
+
+/*
+ * One profile's reader: the rules that decide when to read, whose numbers they are, how long
+ * to wait after a busy answer. Opaque. The reader decides and the host performs: an event
+ * goes in as JSON, the actions to perform come out as JSON (read the sign-in, look up the
+ * account, fetch usage, ask `claude`, write the status file, ...), and the host does them
+ * with au_claude_read(), au_claude_ask() and its own code. Calls on one reader are
+ * serialised.
+ */
+typedef struct AuReader AuReader;
+
+/*
+ * Makes a reader. `config_json`: { "firstFetch": <when the first read is due, required>,
+ * "pollSeconds": 300, "linked": { "account", "organization", "email" },
+ * "endpointSource": "endpoint" }. Returns the reader, to be released with au_reader_free();
+ * or NULL when the config is not usable, with the error object in *error_json (release it
+ * with au_free(); pass NULL for error_json to not ask for it).
+ */
+AuReader *au_reader_new(const char *config_json, char **error_json);
+
+/* Makes a reader from au_reader_snapshot()'s text. Returns and reports as au_reader_new(). */
+AuReader *au_reader_restore(const char *snapshot_json, char **error_json);
+
+/*
+ * Gives the reader one event: {"event": "tick", "now": 1800000000, "statusLine": null,
+ * "folderThere": true}, the variant's name in camelCase under "event" and its fields in
+ * camelCase (docs/model.md). Returns { "actions": [ {"action": "fetchUsage", ...}, ... ],
+ * "state": "ok", "failing": false, "inFlight": false }: what to do, in order. An event that
+ * is not one is {"error", "kind": "badInput"} and the reader is unchanged.
+ */
+char *au_reader_handle(AuReader *reader, const char *event_json);
+
+/* The reader's whole state as JSON: keep the text, and give it to au_reader_restore(). */
+char *au_reader_snapshot(const AuReader *reader);
+
+/* Releases a reader. NULL is fine. Not while another thread is inside a call on it. */
+void au_reader_free(AuReader *reader);
 
 /* ---- credentials ------------------------------------------------------------------ */
 
@@ -134,7 +179,7 @@ typedef struct {
  *
  * Request (JSON): { "now": 1800000000,             required: when the call is made; its own
  *                                                  time moves on from it
- *                   "timeoutSecs": 20, "userAgent": "usage-dock/0.1", "source": "Anthropic",
+ *                   "timeoutSecs": 20, "userAgent": "usage-dock/0.1", "source": "endpoint",
  *                   "profile": false,              also look up the account and plan (not
  *                                                  after offline or a rejected sign-in)
  *                   "backoffSecs": 0,              your busy backoff so far

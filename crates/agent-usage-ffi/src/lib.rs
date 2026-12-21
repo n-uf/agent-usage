@@ -24,19 +24,18 @@
 //!   They may be called from any thread; they share no state except what the cache files
 //!   and the one-run-at-a-time rule for `claude` serialise.
 //!
-//! # `au_eval` is the contract surface
+//! # `au_eval` and the reader
 //!
-//! `au_eval` runs the model's contract operations (`contract/README.md`). They are the
-//! language-neutral test surface of cl_audit's rules: some fix the clock and the source
-//! (`usage.parse`, `usage.claude_code`), and the reader is reachable only as the synthetic
-//! `reader.script`. It is for checks and for hosts that want one rule evaluated; production
-//! reading goes through the collector calls below.
+//! `au_eval` is the model's host surface (`agent_usage_model::host::eval`): the rules of
+//! `contract/README.md` with the host's own clock and source (`"now"`, and `"source"` where
+//! numbers are read, are required; there is no default clock). The contract's fixed-clock form
+//! (`contract::eval`, what the 181 cases run) is the test surface of the model crate and is
+//! not on the C ABI.
 //!
-//! TODO(reader-handle): when `agent-usage-model` has its host API (a reader handle with JSON
-//! events and actions, `snapshot`/`restore`), the stateful reader goes here as
-//! `au_reader_new`, `au_reader_handle`, `au_reader_snapshot`, `au_reader_restore` and
-//! `au_reader_free`, over `agent_usage_collect::Driver`. They are deliberately not written
-//! against `ReaderMachine`'s public fields.
+//! The stateful reader is `au_reader_new` / `au_reader_restore` / `au_reader_handle` /
+//! `au_reader_snapshot` / `au_reader_free`, over `agent_usage_model::host::ReaderHandle`: the
+//! host gives it events as JSON and performs the actions it answers with, using the
+//! collector calls below for the reading itself.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![allow(unsafe_code)]
@@ -46,10 +45,12 @@ use agent_usage_collect::transport::{
     HttpRequest, HttpResponse, Transport, TransportError, MAX_BODY,
 };
 use agent_usage_collect::wire::{self, WireError};
+use agent_usage_model::host::ReaderHandle;
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::mem::{offset_of, size_of};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
 
 /// The library's version, NUL-terminated, for [`au_version`].
 static VERSION: &CStr =
@@ -128,12 +129,14 @@ unsafe fn json_arg(p: *const c_char, what: &str) -> Result<Value, WireError> {
 
 // -- au_eval ---------------------------------------------------------------------------------
 
-/// Runs one operation of the contract (`agent_usage_model::eval`): `op` is its name
-/// (`"limit.full"`), `input_json` its input object (`NULL` is `{}`).
+/// Runs one host operation (`agent_usage_model::host::eval`): `op` is its name
+/// (`"limit.full"`), `input_json` its input object (`NULL` is `{}`). The host's clock is an
+/// argument: an operation that judges a time takes `"now"`, and one that reads numbers from a
+/// reply takes `"source"` too; without them the call is `badInput` (there is no default
+/// clock).
 ///
 /// Returns the operation's JSON result, or `{"error": ..., "kind": "unknownOp" | "badInput"}`.
-/// Never `NULL`; release with [`au_free`]. This is the contract/test surface, see the crate
-/// documentation.
+/// Never `NULL`; release with [`au_free`].
 ///
 /// # Safety
 /// `op` and `input_json` are `NULL` or NUL-terminated strings valid for the call.
@@ -148,14 +151,191 @@ pub unsafe extern "C" fn au_eval(op: *const c_char, input_json: *const c_char) -
             // SAFETY: as above.
             unsafe { json_arg(input_json, "input_json")? }
         };
-        agent_usage_model::eval(op, &input).map_err(|e| WireError {
-            kind: match e {
-                agent_usage_model::Error::UnknownOp(_) => "unknownOp",
-                _ => "badInput",
-            },
-            message: e.to_string(),
-        })
+        agent_usage_model::host::eval(op, &input).map_err(model_error)
     })
+}
+
+/// A model error as the boundary's error object.
+fn model_error(e: agent_usage_model::Error) -> WireError {
+    WireError {
+        kind: match e {
+            agent_usage_model::Error::UnknownOp(_) => "unknownOp",
+            _ => "badInput",
+        },
+        message: e.to_string(),
+    }
+}
+
+// -- the reader handle -------------------------------------------------------------------------
+
+/// One profile's reader (`agent_usage_model::host::ReaderHandle`), kept by the host between
+/// calls. Opaque to C. The reader decides and the host performs: an event goes in as JSON,
+/// the actions to perform come out as JSON (read, look up, ask `claude`, write, ...), and the
+/// host does them with [`au_claude_read`], [`au_claude_ask`] and its own code. Calls on one
+/// handle are serialised.
+pub struct AuReader {
+    inner: Mutex<ReaderHandle>,
+}
+
+impl AuReader {
+    fn boxed(handle: ReaderHandle) -> *mut AuReader {
+        Box::into_raw(Box::new(AuReader {
+            inner: Mutex::new(handle),
+        }))
+    }
+
+    /// The handle, even after a panic inside an earlier call (the machine is plain data).
+    fn lock(&self) -> std::sync::MutexGuard<'_, ReaderHandle> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Puts `e` where the caller asked for the error (an `out` that is `NULL` asks for none).
+///
+/// # Safety
+/// `out` is `NULL` or points to a writable `char *`.
+unsafe fn put_error(out: *mut *mut c_char, e: WireError) -> *mut AuReader {
+    if !out.is_null() {
+        // SAFETY: the caller's contract.
+        unsafe { *out = out_error(&e) };
+    }
+    std::ptr::null_mut()
+}
+
+/// The error of a panic caught at the boundary.
+fn panicked() -> WireError {
+    internal("internal error (a panic was caught at the boundary)")
+}
+
+fn internal(message: &str) -> WireError {
+    WireError {
+        kind: "internal",
+        message: message.into(),
+    }
+}
+
+/// Makes a reader. `config_json` is `reader.new`'s input: `{"firstFetch": <seconds since 1970,
+/// required>, "pollSeconds": 300, "linked": {"account", "organization", "email"},
+/// "endpointSource": "endpoint"}`.
+///
+/// Returns the handle, to be released with [`au_reader_free`]; or `NULL` when `config_json`
+/// is not usable, with the error object in `*error_json` (release it with [`au_free`]; pass
+/// `NULL` for `error_json` to not ask for it). `*error_json` is left alone on success.
+///
+/// # Safety
+/// `config_json` is a NUL-terminated string valid for the call; `error_json` is `NULL` or
+/// points to a writable `char *`.
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_new(
+    config_json: *const c_char,
+    error_json: *mut *mut c_char,
+) -> *mut AuReader {
+    let made = catch_unwind(AssertUnwindSafe(|| -> Result<*mut AuReader, WireError> {
+        // SAFETY: the caller's contract.
+        let config = unsafe { json_arg(config_json, "config_json")? };
+        let made = agent_usage_model::host::eval("reader.new", &config).map_err(model_error)?;
+        let snapshot = made
+            .get("reader")
+            .ok_or_else(|| internal("reader.new gave no reader"))?;
+        let handle = ReaderHandle::restore(snapshot).map_err(model_error)?;
+        Ok(AuReader::boxed(handle))
+    }));
+    match made {
+        Ok(Ok(p)) => p,
+        // SAFETY: the caller's contract.
+        Ok(Err(e)) => unsafe { put_error(error_json, e) },
+        // SAFETY: as above.
+        Err(_) => unsafe { put_error(error_json, panicked()) },
+    }
+}
+
+/// Makes a reader from a [`au_reader_snapshot`] text (a program that must not keep the reader
+/// in memory keeps the text). Returns and reports as [`au_reader_new`].
+///
+/// # Safety
+/// As [`au_reader_new`], with `snapshot_json` in place of `config_json`.
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_restore(
+    snapshot_json: *const c_char,
+    error_json: *mut *mut c_char,
+) -> *mut AuReader {
+    let made = catch_unwind(AssertUnwindSafe(|| -> Result<*mut AuReader, WireError> {
+        // SAFETY: the caller's contract.
+        let snapshot = unsafe { json_arg(snapshot_json, "snapshot_json")? };
+        Ok(AuReader::boxed(
+            ReaderHandle::restore(&snapshot).map_err(model_error)?,
+        ))
+    }));
+    match made {
+        Ok(Ok(p)) => p,
+        // SAFETY: the caller's contract.
+        Ok(Err(e)) => unsafe { put_error(error_json, e) },
+        // SAFETY: as above.
+        Err(_) => unsafe { put_error(error_json, panicked()) },
+    }
+}
+
+/// Gives the reader one event (`{"event": "tick", "now": 1800000000, ...}`: the variant's
+/// name in camelCase under `event`, its fields in camelCase, see `docs/model.md`) and returns
+/// `{"actions": [{"action": "fetchUsage", ...}, ...], "state": "ok", "failing": false,
+/// "inFlight": false}`: what to do, in order. An event that is not one is `badInput` and the
+/// reader is unchanged.
+///
+/// # Safety
+/// `reader` is a live handle from [`au_reader_new`] or [`au_reader_restore`] (or `NULL`, which
+/// is `badInput`); `event_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_handle(
+    reader: *mut AuReader,
+    event_json: *const c_char,
+) -> *mut c_char {
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        let reader =
+            unsafe { reader.as_ref() }.ok_or_else(|| WireError::bad_input("reader is NULL"))?;
+        // SAFETY: the caller's contract.
+        let event = unsafe { json_arg(event_json, "event_json")? };
+        let mut handle = reader.lock();
+        let actions = handle.handle_json(&event).map_err(model_error)?;
+        let m = handle.machine();
+        Ok(json!({
+            "actions": actions,
+            "state": m.state().word(),
+            "failing": m.failing(),
+            "inFlight": m.in_flight(),
+        }))
+    })
+}
+
+/// The reader's whole state as JSON: keep the text and give it to [`au_reader_restore`].
+///
+/// # Safety
+/// `reader` is a live handle (or `NULL`, which is `badInput`).
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_snapshot(reader: *const AuReader) -> *mut c_char {
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        let reader =
+            unsafe { reader.as_ref() }.ok_or_else(|| WireError::bad_input("reader is NULL"))?;
+        Ok(reader.lock().snapshot())
+    })
+}
+
+/// Releases a reader. `NULL` is fine. Not while another thread is inside a call on it.
+///
+/// # Safety
+/// `reader` is `NULL` or a handle from [`au_reader_new`] or [`au_reader_restore`] not yet
+/// released.
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_free(reader: *mut AuReader) {
+    if !reader.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: the caller's contract: made by `AuReader::boxed`, released once.
+            drop(unsafe { Box::from_raw(reader) });
+        }));
+    }
 }
 
 // -- credentials -------------------------------------------------------------------------------
@@ -608,8 +788,122 @@ mod tests {
 
     #[test]
     fn eval_answers_a_contract_case() {
-        let v = call("limit.full", Some(r#"{"percent": 100, "mode": "display"}"#));
+        let v = call(
+            "limit.full",
+            Some(r#"{"percent": 100, "mode": "display", "now": 1800000000}"#),
+        );
         assert_eq!(v["rounded100"], json!(true));
+    }
+
+    #[test]
+    fn eval_has_no_default_clock() {
+        let e = call("limit.full", Some(r#"{"percent": 100, "mode": "display"}"#));
+        assert_eq!(e["kind"], "badInput", "{e}");
+    }
+
+    /// A reader through the C functions.
+    fn reader(config: &str) -> *mut AuReader {
+        let c = CString::new(config).unwrap();
+        let mut err: *mut c_char = std::ptr::null_mut();
+        // SAFETY: valid string and out pointer.
+        let r = unsafe { au_reader_new(c.as_ptr(), &mut err) };
+        assert!(!r.is_null() && err.is_null());
+        r
+    }
+
+    fn handle(r: *mut AuReader, event: &str) -> Value {
+        let c = CString::new(event).unwrap();
+        // SAFETY: a live handle and a valid string.
+        take(unsafe { au_reader_handle(r, c.as_ptr()) })
+    }
+
+    #[test]
+    fn a_reader_takes_events_and_answers_actions() {
+        let r = reader(r#"{"firstFetch": 1800000000}"#);
+        let v = handle(
+            r,
+            r#"{"event": "tick", "now": 1800000000, "statusLine": null, "folderThere": true}"#,
+        );
+        let actions = v["actions"].as_array().expect("actions");
+        assert!(actions.iter().any(|a| a["action"] == "readSignIn"), "{v}");
+        assert_eq!(v["state"], "idle");
+        assert_eq!(v["inFlight"], true, "a sign-in read is under way: {v}");
+        // SAFETY: a live handle, released once.
+        unsafe { au_reader_free(r) };
+    }
+
+    #[test]
+    fn a_reader_snapshot_restores_to_the_same_reader() {
+        let r = reader(r#"{"firstFetch": 1800000000, "pollSeconds": 120}"#);
+        let tick =
+            r#"{"event": "tick", "now": 1800000000, "statusLine": null, "folderThere": true}"#;
+        let first = handle(r, tick);
+        // SAFETY: a live handle.
+        let snap = take(unsafe { au_reader_snapshot(r) });
+        let text = CString::new(snap.to_string()).unwrap();
+        let mut err: *mut c_char = std::ptr::null_mut();
+        // SAFETY: valid string and out pointer.
+        let r2 = unsafe { au_reader_restore(text.as_ptr(), &mut err) };
+        assert!(!r2.is_null() && err.is_null());
+        // both answer the next event alike
+        let tock =
+            r#"{"event": "tick", "now": 1800000300, "statusLine": null, "folderThere": true}"#;
+        assert_eq!(handle(r, tock), handle(r2, tock));
+        // SAFETY: a live handle.
+        let again = take(unsafe { au_reader_snapshot(r2) });
+        // SAFETY: a live handle.
+        assert_eq!(again, take(unsafe { au_reader_snapshot(r) }));
+        let _ = first;
+        // SAFETY: live handles, released once each.
+        unsafe {
+            au_reader_free(r);
+            au_reader_free(r2);
+        }
+    }
+
+    #[test]
+    fn a_reader_refuses_what_it_cannot_use_and_stays_as_it_was() {
+        // no firstFetch: no reader, and the error comes back
+        let c = CString::new("{}").unwrap();
+        let mut err: *mut c_char = std::ptr::null_mut();
+        // SAFETY: valid string and out pointer.
+        let r = unsafe { au_reader_new(c.as_ptr(), &mut err) };
+        assert!(r.is_null());
+        assert_eq!(take(err)["kind"], "badInput");
+        // no out pointer asked for: still NULL, nothing written
+        // SAFETY: NULL error is allowed.
+        assert!(unsafe { au_reader_new(c.as_ptr(), std::ptr::null_mut()) }.is_null());
+        // a snapshot that is not one
+        let junk = CString::new(r#"{"nope": 1}"#).unwrap();
+        // SAFETY: as above.
+        assert!(unsafe { au_reader_restore(junk.as_ptr(), &mut err) }.is_null());
+        assert_eq!(take(err)["kind"], "badInput");
+        // an event that is not one leaves the reader alone
+        let r = reader(r#"{"firstFetch": 1800000000}"#);
+        // SAFETY: a live handle.
+        let before = take(unsafe { au_reader_snapshot(r) });
+        assert_eq!(handle(r, r#"{"event": "tick"}"#)["kind"], "badInput");
+        assert_eq!(handle(r, r#"{"event": "nope"}"#)["kind"], "badInput");
+        // SAFETY: a live handle.
+        assert_eq!(before, take(unsafe { au_reader_snapshot(r) }));
+        // NULL handles and NULL strings are errors, and free(NULL) is fine
+        // SAFETY: NULL is allowed.
+        unsafe {
+            assert_eq!(
+                take(au_reader_handle(std::ptr::null_mut(), c.as_ptr()))["kind"],
+                "badInput"
+            );
+            assert_eq!(
+                take(au_reader_handle(r, std::ptr::null()))["kind"],
+                "badInput"
+            );
+            assert_eq!(
+                take(au_reader_snapshot(std::ptr::null()))["kind"],
+                "badInput"
+            );
+            au_reader_free(std::ptr::null_mut());
+            au_reader_free(r);
+        }
     }
 
     #[test]

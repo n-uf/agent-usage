@@ -58,11 +58,44 @@ int main(void) {
     CHECK(v != NULL && strlen(v) > 0, "au_version");
     printf("agent-usage %s\n", v);
 
-    char *r = au_eval("limit.full", "{\"percent\": 100, \"mode\": \"display\"}");
+    char *r = au_eval("limit.full",
+                      "{\"percent\": 100, \"mode\": \"display\", \"now\": 1800000000}");
     CHECK(r != NULL, "au_eval returned NULL");
     CHECK(r && strstr(r, "\"rounded100\":true") != NULL, "limit.full 100 is rounded100");
     printf("limit.full -> %s\n", r);
     au_free(r);
+
+    r = au_eval("limit.full", "{\"percent\": 100, \"mode\": \"display\"}");
+    CHECK(r && strstr(r, "\"kind\":\"badInput\"") != NULL, "there is no default clock");
+    au_free(r);
+
+    /* the reader: events in, actions out, a snapshot that restores */
+    char *err = NULL;
+    AuReader *reader = au_reader_new("{\"firstFetch\": 1800000000}", &err);
+    CHECK(reader != NULL && err == NULL, "au_reader_new");
+    const char *tick =
+        "{\"event\": \"tick\", \"now\": 1800000000, \"statusLine\": null, \"folderThere\": true}";
+    r = au_reader_handle(reader, tick);
+    CHECK(r && strstr(r, "\"action\":\"readSignIn\"") != NULL, "a first tick asks for the sign-in");
+    printf("reader.handle(tick) -> %s\n", r);
+    au_free(r);
+    char *snap = au_reader_snapshot(reader);
+    AuReader *again = au_reader_restore(snap, &err);
+    CHECK(again != NULL && err == NULL, "au_reader_restore");
+    char *snap2 = au_reader_snapshot(again);
+    CHECK(snap && snap2 && strcmp(snap, snap2) == 0, "a restored reader has the same state");
+    au_free(snap);
+    au_free(snap2);
+    au_reader_free(again);
+    r = au_reader_handle(reader, "{\"event\": \"nope\"}");
+    CHECK(r && strstr(r, "\"kind\":\"badInput\"") != NULL, "an event that is not one is badInput");
+    au_free(r);
+    au_reader_free(reader);
+    AuReader *none = au_reader_new("{}", &err);
+    CHECK(none == NULL && err && strstr(err, "\"kind\":\"badInput\"") != NULL,
+          "a config without firstFetch gives no reader and an error");
+    au_free(err);
+    au_reader_free(NULL);
 
     r = au_eval("no.such.op", NULL);
     CHECK(r && strstr(r, "\"kind\":\"unknownOp\"") != NULL, "unknown op is an error object");
