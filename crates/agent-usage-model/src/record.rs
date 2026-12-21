@@ -86,7 +86,9 @@ fn decode_credits(v: &Value) -> Result<Credits, WrongType> {
     let amount = |key: &str| -> Result<Option<Decimal>, WrongType> {
         match m.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Number(n)) => Decimal::from_json(n).map(Some).ok_or(WrongType),
+            // a number, but not one an amount can be (too many places, not finite): the amount
+            // is unknown, which is not a file of the wrong type
+            Some(Value::Number(n)) => Ok(Decimal::from_json(n)),
             Some(_) => Err(WrongType),
         }
     };

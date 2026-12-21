@@ -134,7 +134,7 @@ impl FetchState {
             FetchState::Unreadable => "unreadable".into(),
             FetchState::RateLimited => "rateLimited".into(),
             FetchState::NoPlan => "noPlan".into(),
-            FetchState::Failed(why) => format!("failed(\"{why}\")"),
+            FetchState::Failed(why) => format!("failed(\"{}\")", escape(why)),
         }
     }
 
@@ -152,6 +152,31 @@ impl FetchState {
             FetchState::Failed(_) => "failed",
         }
     }
+}
+
+/// The reason as Swift's `"\(state)"` writes the text inside `failed("...")`: a quote, a
+/// backslash and an apostrophe get a backslash, a line break, return, tab and NUL are
+/// `\n` `\r` `\t` `\0`, any other control character is `\u{XX}` (upper case hex). Everything
+/// else, accented letters and invisible format characters included, is left as it is. (Rust's
+/// `{:?}` differs: it leaves the apostrophe alone and writes `\u{1b}` in lower case.)
+fn escape(why: &str) -> String {
+    let mut out = String::with_capacity(why.len());
+    for c in why.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\u{{{:X}}}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A sign-in as read, without its token: what the reader decides on.
@@ -1629,4 +1654,42 @@ pub fn carry_credits(new: Option<Credits>, old: Option<&Credits>, now: Epoch) ->
         old.and_then(|o| o.spent_at)
     };
     Some(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_records_words_are_swifts_descriptions() {
+        assert_eq!(FetchState::Idle.word(), "idle");
+        assert_eq!(FetchState::RateLimited.word(), "rateLimited");
+        assert_eq!(FetchState::NoLogin.word(), "noLogin");
+        assert_eq!(
+            FetchState::Failed("HTTP 500".into()).word(),
+            r#"failed("HTTP 500")"#
+        );
+    }
+
+    #[test]
+    fn a_failed_reason_is_escaped_like_swifts_description() {
+        // each line checked against `"\(State.failed(s))"` in Swift on a Mac
+        let word = |s: &str| FetchState::Failed(s.into()).word();
+        assert_eq!(word("a\"b"), r#"failed("a\"b")"#);
+        assert_eq!(word("a\\b"), r#"failed("a\\b")"#);
+        assert_eq!(word("a\nb"), r#"failed("a\nb")"#);
+        assert_eq!(word("a\tb"), r#"failed("a\tb")"#);
+        assert_eq!(word("a\rb"), r#"failed("a\rb")"#);
+        assert_eq!(word("a\u{0}b"), r#"failed("a\0b")"#);
+        assert_eq!(word("a\u{1b}b"), r#"failed("a\u{1B}b")"#);
+        assert_eq!(word("a\u{7f}b"), r#"failed("a\u{7F}b")"#);
+        assert_eq!(word("a'b"), r#"failed("a\'b")"#);
+        // all four at once, as a server's error text could carry them
+        assert_eq!(
+            word("say \"hi\" \\ then\n\tgo"),
+            r#"failed("say \"hi\" \\ then\n\tgo")"#
+        );
+        // letters of any script and invisible format characters are not touched
+        assert_eq!(word("é\u{200b}x"), "failed(\"é\u{200b}x\")");
+    }
 }
