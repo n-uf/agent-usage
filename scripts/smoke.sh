@@ -2,14 +2,13 @@
 # Links dist/mac/libagent_usage.a with clang (C) and swiftc (`import AgentUsage`) for
 # arm64-apple-macos13.0 and runs one call of each kind. Needs scripts/build-mac.sh first.
 #
-#   ~/.claude/bin/heavy.sh --short -- scripts/smoke.sh
+#   scripts/smoke.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dist="$root/dist/mac"
-work="${TMPDIR:-/tmp}/agent-usage-smoke.$$"
+work="$(mktemp -d "${TMPDIR:-/tmp}/agent-usage-smoke.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work"
 
 for f in libagent_usage.a agent_usage.h module.modulemap; do
     [ -f "$dist/$f" ] || { echo "smoke: $dist/$f is missing: run scripts/build-mac.sh first" >&2; exit 1; }
