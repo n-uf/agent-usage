@@ -285,4 +285,44 @@ mod tests {
         assert_eq!(seat_key("ACCT", Some("ORG")), "acct/org");
         assert_eq!(seat_key("acct", None), "acct/");
     }
+
+    #[test]
+    fn a_seat_is_the_same_account_by_provider_and_owner_rule() {
+        let seat = |a: &str, o: Option<&str>, e: Option<&str>| {
+            Seat::claude(a, o.map(str::to_string), e.map(str::to_string))
+        };
+        // the same provider: the owner rule decides, case-insensitively on ids
+        assert!(seat("acct-1", Some("org-1"), None).same_account(&seat(
+            "ACCT-1",
+            Some("ORG-1"),
+            None
+        )));
+        assert!(!seat("acct-1", Some("org-1"), None).same_account(&seat(
+            "acct-2",
+            Some("org-1"),
+            None
+        )));
+        assert!(!seat("acct-1", Some("org-1"), None).same_account(&seat(
+            "acct-1",
+            Some("org-2"),
+            None
+        )));
+        // one side known by its address only: matched by the address
+        assert!(seat("", None, Some("ann@example.com")).same_account(&seat(
+            "acct-1",
+            Some("org-1"),
+            Some("Ann@Example.com")
+        )));
+        assert!(!seat("", None, None).same_account(&seat("acct-1", Some("org-1"), None)));
+        // the provider is compared first. Only Claude exists today, so a seat of another
+        // provider cannot be built yet: what can be pinned is that the rule begins with the
+        // provider and that the keys it is meant to agree with do carry it.
+        let a = seat("acct-1", Some("org-1"), None);
+        assert_eq!(a.provider, crate::model::Provider::Claude);
+        assert!(a.same_account(&a.clone()));
+        assert_ne!(
+            crate::model::provider_key("codex", "acct-1", Some("org-1")),
+            a.key()
+        );
+    }
 }
