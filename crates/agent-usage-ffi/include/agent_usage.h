@@ -69,12 +69,26 @@ typedef struct AuReader AuReader;
  * "pollSeconds": 300, "linked": { "account", "organization", "email" },
  * "endpointSource": "endpoint" }. Returns the reader, to be released with au_reader_free();
  * or NULL when the config is not usable, with the error object in *error_json (release it
- * with au_free(); pass NULL for error_json to not ask for it).
+ * with au_free(); pass NULL for error_json to not ask for it). *error_json is set to NULL on
+ * success.
  */
 AuReader *au_reader_new(const char *config_json, char **error_json);
 
-/* Makes a reader from au_reader_snapshot()'s text. Returns and reports as au_reader_new(). */
+/*
+ * Makes a reader from au_reader_snapshot()'s text, exactly as it was (a read that was in
+ * flight is still in flight). Returns and reports as au_reader_new().
+ */
 AuReader *au_reader_restore(const char *snapshot_json, char **error_json);
+
+/*
+ * Makes a reader from au_reader_snapshot()'s text AFTER A RESTART: what was under way when
+ * the snapshot was taken (a read in flight, a renewal) is forgotten, the answers still to come
+ * are dropped as the old generation's, and the next "tick" reads again, the sign-in first.
+ * Use this, not au_reader_restore(), when the program that was performing the actions is gone:
+ * a reader restored as it was waits for an answer nobody will give. The numbers, the state and
+ * whose they are stay. Returns and reports as au_reader_new().
+ */
+AuReader *au_reader_resume(const char *snapshot_json, char **error_json);
 
 /*
  * Gives the reader one event: {"event": "tick", "now": 1800000000, "statusLine": null,
@@ -84,6 +98,36 @@ AuReader *au_reader_restore(const char *snapshot_json, char **error_json);
  * is not one is {"error", "kind": "badInput"} and the reader is unchanged.
  */
 char *au_reader_handle(AuReader *reader, const char *event_json);
+
+/*
+ * What a host shows of the reader at `now` (seconds since 1970). A time that is not known is
+ * null; so is any member that has nothing. "usage" and the "usage" in "held" are the readings
+ * an event carries (fiveHour, fiveHourResets, weekly, weeklyResets, fetchedAt, source, scoped,
+ * credits as exact decimal text, noFiveHour).
+ *
+ *   { "state": "failed(\"HTTP 500\")",  the state's word, as a Swift raw value (escaped)
+ *     "stateKind": "failed",            the word without its reason: idle, ok, noLogin,
+ *                                       expired, failed, offline, ...
+ *     "failureReason": "HTTP 500",      the reason, unescaped; null unless stateKind is failed
+ *     "usage": { ... } | null,          the numbers kept
+ *     "held": { "usage": { ... }, "key": "..." } | null,   a reading not yet confirmed
+ *     "unconfirmed": false,             the numbers' account could not be confirmed
+ *     "creditsAt": 1800000000 | null,   when credits were last read
+ *     "numbersOwner": "ann@example.com" | null,    whose the numbers are
+ *     "numbersAccount": "..." | null, "numbersOrganization": "..." | null,
+ *     "numbersKey": "..." | null,       the sign-in key they were read with
+ *     "generation": 3,                  bumps when the folder or account changes
+ *     "stopped": false, "renewing": false,
+ *     "nextFetch": 1800000300,          when the next read is due
+ *     "noPlanSince": 1800000000 | null,
+ *     "plan": "Max 5x" | null, "renewNote": "..." | null,
+ *     "failing": true,                  the last read failed
+ *     "inFlight": false,                a read is under way
+ *     "onOtherAccount": false,          the folder signed in to another account
+ *     "watchesSignIn": false,           the folder's record should be watched for a sign-in
+ *     "resetReadAt": 1800007202 | null  when to read again for a full limit's reset }
+ */
+char *au_reader_view(const AuReader *reader, double now);
 
 /* The reader's whole state as JSON: keep the text, and give it to au_reader_restore(). */
 char *au_reader_snapshot(const AuReader *reader);
@@ -184,21 +228,29 @@ typedef struct {
  *                                                  after offline or a rejected sign-in)
  *                   "backoffSecs": 0,              your busy backoff so far
  *                   "cache": { "dir": "/path", "key": "acct/org",
- *                              "account": "acct", "organization": "org",
+ *                              "account": "acct", "organization": "org",   account required
+ *                              "signInKey": "74036f34",
  *                              "maxAge": 60, "attemptGap": 5, "lockWaitSecs": 30,
  *                              "force": false } }
  * Result (JSON):  { "outcome": "ok" | "noSignIn" | "denied" | "unreadable" |
- *                   "busyElsewhere" | "signInRejected" | "busy" | "http" | "offline" |
- *                   "network" | "unexpectedReply",
+ *                   "busyElsewhere" | "otherSeat" | "seatUnconfirmed" | "signInRejected" |
+ *                   "busy" | "http" | "offline" | "network" | "unexpectedReply",
  *                   "now", "signInKey", "usage", "failure", "profile", "fromCache",
  *                   "cacheProblem", "nextTry", "backoffSecs" }   absent parts are null.
  *
  * With a cache, the entry is looked at BEFORE the credential is read (a fresh entry costs the
- * host no keychain access), `key` must name the seat the credential belongs to (a profile
- * that switches account must switch its key) and `account`/`organization`, when given, must
- * match the entry's. The cache folder is the cache's alone: give it a folder of its own.
- * "busyElsewhere": another process is reading that seat; nothing was fetched. "nextTry" and
- * "backoffSecs": after "busy", when to ask again and the backoff to pass next time.
+ * host no keychain access). `key` names the seat the numbers are filed under and `account` (required with a
+ * cache) and `organization` are that seat's; they must match the entry's. Numbers are only
+ * ever filed under a seat the token is shown to belong to: either the token's key equals
+ * "signInKey" (the key the host knows belongs to the seat: nothing more is asked), or the
+ * profile is looked up with the token and must name that account and organization. A token of
+ * another account is "otherSeat" (its "profile" says whose) and one whose account could not
+ * be looked up is "seatUnconfirmed": in both nothing is fetched and nothing is written. The cache folder is
+ * the cache's alone: give it a folder of its own. "busyElsewhere": another process is reading
+ * that seat (the lock timed out); nothing was fetched. A lock that cannot be made at all
+ * (a folder that is not writable) is not "busy": the read goes on unshared and
+ * "cacheProblem" says why. "nextTry" and "backoffSecs": after "busy", when to ask again and
+ * the backoff to pass next time.
  */
 char *au_claude_read(const char *request_json, const AuHost *host);
 
@@ -218,7 +270,13 @@ char *au_claude_read(const char *request_json, const AuHost *host);
  */
 char *au_claude_ask(const char *request_json);
 
-/* Reads a shared cache entry, no lock: { "dir", "key", "now" } -> { "entry": <JSON>|null }. */
+/*
+ * Reads a shared cache entry, no lock: { "dir", "key", "now" } -> { "entry": <JSON>|null,
+ * "cacheProblem": <words>|null }. A folder that is not there is not made and has no entries.
+ * A folder that is there must be a plain folder of this user's that others cannot write to
+ * (as for au_claude_read()); otherwise "entry" is null and "cacheProblem" says why. Looking
+ * at the folder removes the temporary files a dead writer left in it, nothing else.
+ */
 char *au_cache_read(const char *request_json);
 
 /* cl_audit's file-only places for `claude`: { "home" } -> { "path": <text>|null }. */

@@ -32,8 +32,9 @@
 //! (`contract::eval`, what the 181 cases run) is the test surface of the model crate and is
 //! not on the C ABI.
 //!
-//! The stateful reader is `au_reader_new` / `au_reader_restore` / `au_reader_handle` /
-//! `au_reader_snapshot` / `au_reader_free`, over `agent_usage_model::host::ReaderHandle`: the
+//! The stateful reader is `au_reader_new` / `au_reader_restore` / `au_reader_resume` /
+//! `au_reader_handle` / `au_reader_view` / `au_reader_snapshot` / `au_reader_free`, over
+//! `agent_usage_model::host::ReaderHandle`: the
 //! host gives it events as JSON and performs the actions it answers with, using the
 //! collector calls below for the reading itself.
 
@@ -216,13 +217,37 @@ fn internal(message: &str) -> WireError {
     }
 }
 
+/// The end of a call that makes a reader: the handle, with `*error_json` set to `NULL`; or
+/// `NULL`, with the error object in `*error_json`.
+///
+/// # Safety
+/// `error_json` is `NULL` or points to a writable `char *`.
+unsafe fn reader_made(
+    made: std::thread::Result<Result<*mut AuReader, WireError>>,
+    error_json: *mut *mut c_char,
+) -> *mut AuReader {
+    match made {
+        Ok(Ok(p)) => {
+            if !error_json.is_null() {
+                // SAFETY: the caller's contract.
+                unsafe { *error_json = std::ptr::null_mut() };
+            }
+            p
+        }
+        // SAFETY: the caller's contract.
+        Ok(Err(e)) => unsafe { put_error(error_json, e) },
+        // SAFETY: as above.
+        Err(_) => unsafe { put_error(error_json, panicked()) },
+    }
+}
+
 /// Makes a reader. `config_json` is `reader.new`'s input: `{"firstFetch": <seconds since 1970,
 /// required>, "pollSeconds": 300, "linked": {"account", "organization", "email"},
 /// "endpointSource": "endpoint"}`.
 ///
 /// Returns the handle, to be released with [`au_reader_free`]; or `NULL` when `config_json`
 /// is not usable, with the error object in `*error_json` (release it with [`au_free`]; pass
-/// `NULL` for `error_json` to not ask for it). `*error_json` is left alone on success.
+/// `NULL` for `error_json` to not ask for it). `*error_json` is set to `NULL` on success.
 ///
 /// # Safety
 /// `config_json` is a NUL-terminated string valid for the call; `error_json` is `NULL` or
@@ -242,13 +267,8 @@ pub unsafe extern "C" fn au_reader_new(
         let handle = ReaderHandle::restore(snapshot).map_err(model_error)?;
         Ok(AuReader::boxed(handle))
     }));
-    match made {
-        Ok(Ok(p)) => p,
-        // SAFETY: the caller's contract.
-        Ok(Err(e)) => unsafe { put_error(error_json, e) },
-        // SAFETY: as above.
-        Err(_) => unsafe { put_error(error_json, panicked()) },
-    }
+    // SAFETY: the caller's contract.
+    unsafe { reader_made(made, error_json) }
 }
 
 /// Makes a reader from a [`au_reader_snapshot`] text (a program that must not keep the reader
@@ -268,13 +288,55 @@ pub unsafe extern "C" fn au_reader_restore(
             ReaderHandle::restore(&snapshot).map_err(model_error)?,
         ))
     }));
-    match made {
-        Ok(Ok(p)) => p,
+    // SAFETY: the caller's contract.
+    unsafe { reader_made(made, error_json) }
+}
+
+/// Makes a reader from a [`au_reader_snapshot`] text **after a restart**: what was under way
+/// when the snapshot was taken (a read in flight, a renewal) is forgotten, the answers still to
+/// come are dropped as the old generation's, and the next `tick` reads again, the sign-in
+/// first. This is the way to restart a reader whose program went away mid-read;
+/// [`au_reader_restore`] keeps everything as it was, an in-flight read included, and a reader
+/// restored so waits for an answer nobody will give. The numbers, the state and whose they are
+/// stay. Returns and reports as [`au_reader_new`].
+///
+/// # Safety
+/// As [`au_reader_restore`].
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_resume(
+    snapshot_json: *const c_char,
+    error_json: *mut *mut c_char,
+) -> *mut AuReader {
+    let made = catch_unwind(AssertUnwindSafe(|| -> Result<*mut AuReader, WireError> {
         // SAFETY: the caller's contract.
-        Ok(Err(e)) => unsafe { put_error(error_json, e) },
-        // SAFETY: as above.
-        Err(_) => unsafe { put_error(error_json, panicked()) },
-    }
+        let snapshot = unsafe { json_arg(snapshot_json, "snapshot_json")? };
+        Ok(AuReader::boxed(
+            ReaderHandle::resume(&snapshot).map_err(model_error)?,
+        ))
+    }));
+    // SAFETY: the caller's contract.
+    unsafe { reader_made(made, error_json) }
+}
+
+/// What a host shows of the reader at `now` (seconds since 1970): the state, the numbers and
+/// whose they are, and what the host is asked to do about them. The members are listed in
+/// `docs/model.md` ("The reader's view"); a time that is not known is `null`.
+///
+/// # Safety
+/// `reader` is a live handle (or `NULL`, which is `badInput`).
+#[no_mangle]
+pub unsafe extern "C" fn au_reader_view(reader: *const AuReader, now: f64) -> *mut c_char {
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        let reader =
+            unsafe { reader.as_ref() }.ok_or_else(|| WireError::bad_input("reader is NULL"))?;
+        if !now.is_finite() {
+            return Err(WireError::bad_input(
+                "now must be a finite number of seconds",
+            ));
+        }
+        Ok(reader.lock().view(now))
+    })
 }
 
 /// Gives the reader one event (`{"event": "tick", "now": 1800000000, ...}`: the variant's
@@ -575,7 +637,11 @@ impl Transport for CallbackTransport {
                 return Err(TransportError::Other("token has a NUL".into()))
             }
             Some(t) => {
-                let mut b = t.expose().as_bytes().to_vec();
+                // (the whole size up front: a buffer that grew would leave a copy of the token
+                // behind in the memory it moved from)
+                let bytes = t.expose().as_bytes();
+                let mut b = Vec::with_capacity(bytes.len() + 1);
+                b.extend_from_slice(bytes);
                 b.push(0);
                 Some(b)
             }
@@ -626,8 +692,16 @@ impl Credentials for CallbackCredentials {
 /// `agent_usage_collect::wire::claude_read` for the request and result; the request needs
 /// `"now"`, and may name a shared `"cache"` folder and key so that several processes read once.
 ///
-/// The result's `outcome` is `ok`, `noSignIn`, `denied`, `unreadable`, `busyElsewhere`, or how
-/// the read failed (`signInRejected`, `busy`, `http`, `offline`, `network`, `unexpectedReply`).
+/// With a `cache`, `account` is required, and the token is only used for numbers filed under
+/// that seat when it is shown to be the seat's: `cache.signInKey` equal to the token's key (the
+/// host vouches for it), or the profile looked up with the token naming that account and
+/// organization. Otherwise nothing is fetched or written: `otherSeat` (the token is another
+/// account's) or `seatUnconfirmed` (the profile could not be looked up).
+///
+/// The result's `outcome` is `ok`, `noSignIn`, `denied`, `unreadable`, `busyElsewhere`
+/// (the cache lock timed out; any other lock error reads unshared and says why in
+/// `cacheProblem`), `otherSeat`, `seatUnconfirmed`, or how the read failed (`signInRejected`,
+/// `busy`, `http`, `offline`, `network`, `unexpectedReply`).
 /// `nextTry` and `backoffSecs` carry the busy backoff (pass `backoffSecs` back next time).
 ///
 /// With no `host.http` (or no `host`) the library's own `ureq` transport is used when it was
@@ -725,9 +799,12 @@ pub unsafe extern "C" fn au_claude_ask(request_json: *const c_char) -> *mut c_ch
     })
 }
 
-/// Reads a shared cache entry (no lock, no write): `{"dir", "key", "now"}` in,
-/// `{"entry": <the file's JSON> | null}` out. The entry is a usage-contract status record plus
-/// a `cache` object (`docs/design.md`); it holds no token.
+/// Reads a shared cache entry (no lock): `{"dir", "key", "now"}` in,
+/// `{"entry": <the file's JSON> | null, "cacheProblem": <words> | null}` out. A folder that is
+/// not there is not made and has no entries; one that is not a plain folder of this user's that
+/// others cannot write to is not read (`entry` null, `cacheProblem` says why). Looking at the
+/// folder removes the temporary files a dead writer left in it, nothing else. The entry is a
+/// usage-contract status record plus a `cache` object (`docs/design.md`); it holds no token.
 ///
 /// # Safety
 /// `request_json` is a NUL-terminated string valid for the call.
@@ -858,6 +935,56 @@ mod tests {
         unsafe {
             au_reader_free(r);
             au_reader_free(r2);
+        }
+    }
+
+    #[test]
+    fn a_reader_has_a_view_and_a_resume_and_clears_the_error_on_success() {
+        let c = CString::new(r#"{"firstFetch": 1800000000}"#).unwrap();
+        // an error pointer that holds something: success sets it to NULL
+        let mut err: *mut c_char = 1usize as *mut c_char;
+        // SAFETY: valid string and out pointer.
+        let r = unsafe { au_reader_new(c.as_ptr(), &mut err) };
+        assert!(!r.is_null() && err.is_null());
+        let tick =
+            r#"{"event": "tick", "now": 1800000000, "statusLine": null, "folderThere": true}"#;
+        assert_eq!(handle(r, tick)["inFlight"], true);
+        // SAFETY: a live handle.
+        let view = take(unsafe { au_reader_view(r, 1_800_000_001.0) });
+        assert_eq!(view["stateKind"], "idle");
+        assert_eq!(view["inFlight"], true);
+        assert!(view["usage"].is_null());
+        // SAFETY: a live handle, and NULL / NAN are refused.
+        unsafe {
+            assert_eq!(take(au_reader_view(r, f64::NAN))["kind"], "badInput");
+            assert_eq!(
+                take(au_reader_view(std::ptr::null(), 1.0))["kind"],
+                "badInput"
+            );
+        }
+        // restored as it was, the read is still in flight; resumed, it is not
+        // SAFETY: a live handle.
+        let snap = take(unsafe { au_reader_snapshot(r) });
+        let text = CString::new(snap.to_string()).unwrap();
+        err = 1usize as *mut c_char;
+        // SAFETY: valid string and out pointer.
+        let kept = unsafe { au_reader_restore(text.as_ptr(), &mut err) };
+        assert!(!kept.is_null() && err.is_null());
+        // SAFETY: as above.
+        let resumed = unsafe { au_reader_resume(text.as_ptr(), &mut err) };
+        assert!(!resumed.is_null() && err.is_null());
+        // SAFETY: live handles.
+        unsafe {
+            assert_eq!(take(au_reader_view(kept, 1.0))["inFlight"], true);
+            assert_eq!(take(au_reader_view(resumed, 1.0))["inFlight"], false);
+        }
+        let first = handle(resumed, tick);
+        assert_eq!(first["actions"][0]["action"], "readSignIn", "{first}");
+        // SAFETY: live handles, released once each.
+        unsafe {
+            au_reader_free(r);
+            au_reader_free(kept);
+            au_reader_free(resumed);
         }
     }
 
