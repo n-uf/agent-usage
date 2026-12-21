@@ -17,16 +17,26 @@ all of them.
 | Crate | State | What it is |
 | --- | --- | --- |
 | `agent-usage-model` | built (stage 1) | The pure model: types, parsing of replies, identity and seat counting, stale / full / pace verdicts, the reader's timing state machine, the Claude status page. |
-| `agent-usage-collect` | planned | The machine side: an HTTP client, the `claude` CLI fallback, the shared cache and the credentials, all reached through a host callback so the host decides what may be touched. |
-| `agent-usage-ffi` | planned | A C ABI static library, so the Swift app can call the Rust core. |
+| `agent-usage-collect` | built (stage 2) | The machine side: the Claude usage and profile requests over a `Transport` (default `ureq` + rustls/ring), the `claude` CLI fallback, a secret-free shared cache with an OS file lock, and a `Driver` that runs the model's reader state machine. The token comes from the host through `Credentials`; nothing here reads one. |
+| `agent-usage-ffi` | built (stage 2) | A C ABI static library (`libagent_usage.a`, `agent_usage.h`, a module map) so the Swift app can call the Rust core: `au_eval`, the collector calls and a credential callback. |
 
 ## The one rule: the model never does I/O
 
 `agent-usage-model` opens no file, makes no network call, starts no process, reads no clock and
 no environment variable. Time comes in as an input value, data comes in as JSON, results go
-out as values. This is what lets the same code run natively, in WebAssembly (for SpendBoard),
-from Python and inside T3 Code, and what makes every rule testable with plain data.
-Anything that touches the machine belongs in a later crate.
+out as values. This is what lets the same code run natively, in WebAssembly (on a server, say),
+from Python and inside other local tools, and what makes every rule testable with plain data.
+Anything that touches the machine belongs in `agent-usage-collect`.
+
+## The credential rule
+
+**No crate here reads a credential.** They do not link Security.framework, never call the
+`security` tool and never open `~/.claude`. The host (cl_audit keeps its Keychain reader in
+Swift) answers a `Credentials` callback with a token, or with "none", "denied" or "unreadable".
+The token is held in memory as a `Secret` (no `Display`, a `Debug` that shows nothing, zeroed
+on drop) while the reader's sign-in is kept, is never written to a file, a log or the cache,
+and is in no result. `scripts/build-mac.sh` fails the build if the static library references a
+Security symbol.
 
 Money is never a float inside the model: credits and extra spend are exact decimals, and an
 unknown amount is "unknown", not zero. (The contract's JSON shows money as numbers; `eval`
@@ -47,7 +57,22 @@ let out = agent_usage_model::eval("limit.full", &serde_json::json!({ "percent": 
 ```
 
 The 22 operations and their shapes are defined in [`contract/README.md`](contract/README.md).
-`agent_usage_model::OPS` lists them.
+`agent_usage_model::OPS` lists them. `eval` is the contract and test surface: some operations
+fix the clock and the source, and the reader is reachable only as the synthetic
+`reader.script`. Production reading goes through the collector.
+
+Reading usage from the machine, from Rust (the host supplies the token and `now`):
+
+```rust
+use agent_usage_collect::{ClaudeClient, Secret};
+
+let client = ClaudeClient::with_default_transport();
+let usage = client.fetch_usage(&Secret::new(token_from_my_keychain_reader))?; // Result<Usage, Failure>
+```
+
+From C or Swift, `au_claude_read(request_json, callback, ctx)` does the same with a credential
+callback, and `au_claude_ask` is the `claude` fallback; see
+[`crates/agent-usage-ffi/include/agent_usage.h`](crates/agent-usage-ffi/include/agent_usage.h).
 
 ## Running the tests
 
@@ -57,6 +82,23 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 cargo build -p agent-usage-model --target wasm32-unknown-unknown --release
 ```
+
+The collector's tests use fakes only: a fake transport for every outcome class (200, 401, 403,
+429, 5xx, offline, garbage), a fake `claude` shell script
+(`crates/agent-usage-collect/tests/fixtures/fake-claude.sh`) for the fallback including
+timeout and kill, and real file locks between threads and between processes. No real network,
+no real credentials and no real `claude` are used.
+
+## The macOS static library
+
+```sh
+~/.claude/bin/heavy.sh --short -- scripts/build-mac.sh   # dist/mac/{libagent_usage.a,agent_usage.h,module.modulemap}
+~/.claude/bin/heavy.sh --short -- scripts/smoke.sh       # links it from C and from Swift (import AgentUsage)
+```
+
+`build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0`, checks that
+the library has no Security.framework symbol, and prints the sha256 of the three files. This is
+what cl_audit vendors. Link with `-lresolv` (and libSystem, as always); no framework is needed.
 
 `crates/agent-usage-model/tests/contract.rs` runs every file in `contract/cases/` through
 `eval` and compares with cl_audit's rules (only the keys the case names are checked, an absent
