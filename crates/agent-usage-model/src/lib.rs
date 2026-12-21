@@ -8,7 +8,9 @@
 pub mod decimal;
 pub mod identity;
 pub mod json;
+pub mod limits;
 pub mod model;
+pub mod pace;
 pub mod plan;
 pub mod time;
 pub mod usage;
