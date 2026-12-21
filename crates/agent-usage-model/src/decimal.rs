@@ -1,0 +1,217 @@
+//! Exact decimal amounts for credits and extra spend.
+//!
+//! Money is never a float inside the model: an amount is a whole number of units at a fixed
+//! number of decimal places (`420` at 2 places is `4.20`). Whatever the source said stays
+//! exactly: `"4.20"` prints as `4.20`, `6.4` as `6.4`. An amount that is not known is
+//! `None` at the call site, never a zero.
+
+use serde_json::Number;
+use std::cmp::Ordering;
+use std::fmt;
+
+/// The most decimal places an amount may carry.
+const MAX_SCALE: u32 = 30;
+
+/// A decimal number: `mantissa / 10^scale`.
+#[derive(Clone, Copy, Debug)]
+pub struct Decimal {
+    mantissa: i128,
+    scale: u32,
+}
+
+impl Decimal {
+    /// `mantissa / 10^scale`.
+    pub fn new(mantissa: i128, scale: u32) -> Option<Decimal> {
+        (scale <= MAX_SCALE).then_some(Decimal { mantissa, scale })
+    }
+
+    /// Reads `-12.50`, `7`, `0.001` (no exponent, no spaces).
+    pub fn parse(s: &str) -> Option<Decimal> {
+        let (negative, rest) = match s.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, s),
+        };
+        let (whole, frac) = match rest.split_once('.') {
+            Some((w, f)) => (w, f),
+            None => (rest, ""),
+        };
+        if whole.is_empty()
+            || !whole.bytes().all(|c| c.is_ascii_digit())
+            || !frac.bytes().all(|c| c.is_ascii_digit())
+        {
+            return None;
+        }
+        if frac.len() as u32 > MAX_SCALE {
+            return None;
+        }
+        let digits = format!("{whole}{frac}");
+        let mantissa: i128 = digits.parse().ok()?;
+        Some(Decimal {
+            mantissa: if negative { -mantissa } else { mantissa },
+            scale: frac.len() as u32,
+        })
+    }
+
+    /// A JSON number exactly as written (an integer keeps all its digits; a fraction is read
+    /// from its shortest decimal text, so `4.2` is `4.2`, not `4.2000000000000002`).
+    pub fn from_json(n: &Number) -> Option<Decimal> {
+        if let Some(i) = n.as_i64() {
+            return Some(Decimal {
+                mantissa: i128::from(i),
+                scale: 0,
+            });
+        }
+        if let Some(u) = n.as_u64() {
+            return Some(Decimal {
+                mantissa: i128::from(u),
+                scale: 0,
+            });
+        }
+        let f = n.as_f64()?;
+        if !f.is_finite() {
+            return None;
+        }
+        // Rust prints an f64 without an exponent, with the shortest digits that read back.
+        Decimal::parse(&format!("{f}"))
+    }
+
+    /// A whole number of minor units at `exponent` decimal places: `420`, `2` is `4.20`. A
+    /// negative exponent scales up. `None` when the exponent is out of range (`-18..=18`).
+    pub fn from_minor(minor: &Number, exponent: i64) -> Option<Decimal> {
+        let m = Decimal::from_json(minor)?;
+        if !(-18..=18).contains(&exponent) {
+            return None;
+        }
+        if exponent >= 0 {
+            let scale = m.scale.checked_add(exponent as u32)?;
+            (scale <= MAX_SCALE).then_some(Decimal {
+                mantissa: m.mantissa,
+                scale,
+            })
+        } else {
+            let up = 10i128.checked_pow((-exponent) as u32)?;
+            Some(Decimal {
+                mantissa: m.mantissa.checked_mul(up)?,
+                scale: m.scale,
+            })
+        }
+    }
+
+    /// This amount divided by 10^`places`.
+    pub fn shift_down(self, places: u32) -> Option<Decimal> {
+        let scale = self.scale.checked_add(places)?;
+        (scale <= MAX_SCALE).then_some(Decimal {
+            mantissa: self.mantissa,
+            scale,
+        })
+    }
+
+    /// Less than zero.
+    pub fn is_negative(&self) -> bool {
+        self.mantissa < 0
+    }
+
+    /// The nearest `f64` (for the contract's numeric output only; the model keeps the decimal).
+    pub fn to_f64(self) -> f64 {
+        self.to_string().parse().unwrap_or(f64::NAN)
+    }
+
+    fn aligned_at(self, other: Decimal, scale: u32) -> Option<(i128, i128)> {
+        let up = |d: Decimal| d.mantissa.checked_mul(10i128.checked_pow(scale - d.scale)?);
+        Some((up(self)?, up(other)?))
+    }
+
+    fn aligned(self, other: Decimal) -> Option<(i128, i128)> {
+        self.aligned_at(other, self.scale.max(other.scale))
+    }
+
+    /// `self > other + 0.001`: how the agent notices that spending went up.
+    pub fn exceeds_by_more_than_a_milli(self, other: Decimal) -> bool {
+        let scale = self.scale.max(other.scale).max(3);
+        let Some((a, b)) = self.aligned_at(other, scale) else {
+            return false;
+        };
+        let Some(milli) = 10i128.checked_pow(scale - 3) else {
+            return false;
+        };
+        b.checked_add(milli).is_some_and(|limit| a > limit)
+    }
+}
+
+impl PartialEq for Decimal {
+    fn eq(&self, other: &Self) -> bool {
+        self.partial_cmp(other) == Some(Ordering::Equal)
+    }
+}
+
+impl PartialOrd for Decimal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        self.aligned(*other).map(|(a, b)| a.cmp(&b))
+    }
+}
+
+impl fmt::Display for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sign = if self.mantissa < 0 { "-" } else { "" };
+        let digits = self.mantissa.unsigned_abs().to_string();
+        if self.scale == 0 {
+            return write!(f, "{sign}{digits}");
+        }
+        let scale = self.scale as usize;
+        let padded = if digits.len() <= scale {
+            format!("{}{digits}", "0".repeat(scale + 1 - digits.len()))
+        } else {
+            digits
+        };
+        let (whole, frac) = padded.split_at(padded.len() - scale);
+        write!(f, "{sign}{whole}.{frac}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prints_exactly() {
+        assert_eq!(Decimal::new(420, 2).unwrap().to_string(), "4.20");
+        assert_eq!(Decimal::new(5, 3).unwrap().to_string(), "0.005");
+        assert_eq!(Decimal::new(-5, 3).unwrap().to_string(), "-0.005");
+        assert_eq!(Decimal::new(7, 0).unwrap().to_string(), "7");
+        assert_eq!(Decimal::parse("6.4").unwrap().to_string(), "6.4");
+        assert_eq!(Decimal::parse("-12.50").unwrap().to_string(), "-12.50");
+    }
+
+    #[test]
+    fn from_json_numbers() {
+        let n: serde_json::Value = serde_json::from_str("4.2").unwrap();
+        let Some(serde_json::Value::Number(n)) = Some(n) else {
+            panic!()
+        };
+        assert_eq!(Decimal::from_json(&n).unwrap().to_string(), "4.2");
+        let m: serde_json::Value = serde_json::from_str("420").unwrap();
+        let serde_json::Value::Number(m) = m else {
+            panic!()
+        };
+        assert_eq!(Decimal::from_minor(&m, 2).unwrap().to_string(), "4.20");
+        assert_eq!(Decimal::from_minor(&m, 0).unwrap().to_string(), "420");
+        assert!(Decimal::from_minor(&m, 40).is_none());
+    }
+
+    #[test]
+    fn compares_across_scales() {
+        let a = Decimal::parse("4.2").unwrap();
+        let b = Decimal::parse("4.20").unwrap();
+        assert_eq!(a, b);
+        assert!(!Decimal::parse("4.2005")
+            .unwrap()
+            .exceeds_by_more_than_a_milli(a));
+        assert!(Decimal::parse("4.2011")
+            .unwrap()
+            .exceeds_by_more_than_a_milli(a));
+        assert!(Decimal::parse("4.3")
+            .unwrap()
+            .exceeds_by_more_than_a_milli(b));
+        assert!(!a.exceeds_by_more_than_a_milli(b));
+    }
+}
