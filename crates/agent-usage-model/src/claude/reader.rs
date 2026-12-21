@@ -263,7 +263,8 @@ pub struct Request {
 #[serde(
     tag = "event",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase"
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
 )]
 pub enum Event {
     /// The periodic tick: the status line file's numbers (if it has fresh ones), and whether
@@ -631,6 +632,23 @@ impl ReaderMachine {
     pub fn snapshot(&self) -> Value {
         // (a plain tree of numbers, texts and flags: it always serialises)
         serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    /// The reader after its program was restarted: what was under way is not any more. A read
+    /// in flight (and the Claude Code ask behind it) is forgotten, the answers still to come
+    /// are the old generation's and are dropped, a renewal is not running, and the next tick
+    /// reads again, the sign-in first (the token was held by the program that is gone). The
+    /// numbers, the state and whose they are stay. Without this, a snapshot taken mid-read
+    /// waits forever for an answer nobody will give.
+    pub fn resume(&mut self) {
+        self.in_flight = false;
+        self.asked_key = None;
+        self.falling_back_from = None;
+        self.renewing = false;
+        self.force_login_read = true;
+        self.next_fetch = DISTANT_PAST;
+        self.next_plan_check = DISTANT_PAST;
+        self.generation = self.generation.wrapping_add(1);
     }
 
     /// A reader from a [`ReaderMachine::snapshot`]. Fails, with the reason in words, on

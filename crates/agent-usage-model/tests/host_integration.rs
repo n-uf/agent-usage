@@ -1,0 +1,433 @@
+//! What a host integrating the reader needs from the host surface: a parse that feeds an event
+//! unchanged, events that say what is wrong with them, a view of the reader, the renew rules,
+//! and a restart that does not wait for an answer nobody will give. Sample data only.
+
+use agent_usage_model::host::{self, ReaderHandle};
+use agent_usage_model::{Error, Usage};
+use serde_json::{json, Value};
+
+const NOW: f64 = 1_900_000_000.0;
+
+fn body() -> Value {
+    json!({
+        "five_hour": {"utilization": 100, "resets_at": "2030-03-17T20:00:00Z"},
+        "seven_day": {"utilization": 7.5, "resets_at": "2030-03-20T00:00:00Z"},
+        "extra_usage": {"is_enabled": true, "currency": "USD", "decimal_places": 2,
+                        "used_credits": 640, "monthly_limit": 1000},
+        "limits": [],
+    })
+}
+
+fn new_reader(linked: Value) -> Value {
+    host::eval("reader.new", &json!({"firstFetch": NOW, "linked": linked})).unwrap()["reader"]
+        .clone()
+}
+
+fn step(reader: &Value, event: Value) -> Value {
+    host::eval("reader.handle", &json!({"reader": reader, "event": event})).unwrap()
+}
+
+fn token_event(generation: u32) -> Value {
+    json!({"event": "signInRead", "generation": generation, "now": NOW,
+           "read": {"kind": "token", "key": "k1", "expiresAt": NOW + 8.0 * 3600.0, "plan": "max"}})
+}
+
+/// A reader asked for the usage under `k1`, generation 0.
+fn asking() -> Value {
+    let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let s = step(
+        &r,
+        json!({"event": "tick", "now": NOW, "statusLine": null, "folderThere": true}),
+    );
+    step(&s["reader"], token_event(0))
+}
+
+/// The reader answered with `reading`, and the profile look named the account the reader is
+/// linked to: the numbers are taken.
+fn taken(asked: &Value, reading: Value) -> Value {
+    let a = step(
+        &asked["reader"],
+        json!({"event": "usageAnswer", "usage": reading, "key": "k1", "asked": NOW,
+               "generation": 0, "now": NOW + 1.0}),
+    );
+    step(
+        &a["reader"],
+        json!({"event": "lookupAnswer", "email": "ann@example.com", "key": "k1", "asked": NOW,
+               "generation": 0, "expected": null, "now": NOW + 2.0,
+               "account": "acct-1", "organization": "org-1"}),
+    )
+}
+
+/// The read failed, and so did the Claude Code ask that follows a direct failure.
+fn failed_twice(asked: &Value, failure: Value) -> Value {
+    let event = json!({"event": "usageFailed", "failure": failure, "asked": NOW,
+                       "generation": 0, "now": NOW + 1.0, "key": "k1"});
+    let first = step(&asked["reader"], event.clone());
+    step(&first["reader"], event)
+}
+
+// -- M2: the parse is the event form --------------------------------------------------------
+
+#[test]
+fn usage_parse_gives_the_reading_an_event_takes_unchanged() {
+    let parsed = host::eval(
+        "usage.parse",
+        &json!({"body": body(), "now": NOW + 1.0, "source": "endpoint"}),
+    )
+    .unwrap();
+    let reading = parsed["reading"].clone();
+    assert_eq!(reading["fiveHourResets"], parsed["fiveHourResetsAt"]);
+    assert!(
+        reading["fiveHourResets"].is_number(),
+        "the resets are there"
+    );
+    assert_eq!(
+        reading["credits"]["used"], "6.40",
+        "decimal credits are exact text"
+    );
+    // the reading is what the model's own reading writes, and reads back to the same one
+    let usage: Usage = host::usage_from_json(&reading).unwrap();
+    assert_eq!(host::usage_to_json(&usage), reading);
+
+    let asked = asking();
+    let after = taken(&asked, reading.clone());
+    let machine = ReaderHandle::restore(&after["reader"]).unwrap();
+    let held = machine
+        .machine()
+        .usage()
+        .expect("the reader took the reading");
+    assert_eq!(held.five_hour, Some(100.0));
+    assert_eq!(held.weekly, Some(7.5));
+    assert_eq!(
+        held.credits.as_ref().unwrap().used.unwrap().to_string(),
+        "6.40"
+    );
+    assert!(held.five_hour_resets.is_some() && held.weekly_resets.is_some());
+}
+
+#[test]
+fn usage_claude_code_gives_the_same_reading_form() {
+    let line = json!({"type": "control_response", "response": {
+        "request_id": "u1", "subtype": "success",
+        "response": {"rate_limits": body()}}});
+    let out = host::eval(
+        "usage.claude_code",
+        &json!({"lines": [line], "requestId": "u1", "now": NOW + 1.0, "source": "Claude Code"}),
+    )
+    .unwrap();
+    let reading = out["usage"]["reading"].clone();
+    assert_eq!(reading["source"], "Claude Code");
+    assert_eq!(reading["credits"]["used"], "6.40");
+    let asked = asking();
+    let after = taken(&asked, reading.clone());
+    let m = ReaderHandle::restore(&after["reader"]).unwrap();
+    assert_eq!(
+        m.machine().usage().unwrap().five_hour_resets,
+        parsed_resets(&reading)
+    );
+    // and a parse of nothing has no reading
+    let none = host::eval(
+        "usage.claude_code",
+        &json!({"lines": [], "now": NOW, "source": "Claude Code"}),
+    )
+    .unwrap();
+    assert!(none["usage"].is_null());
+}
+
+fn parsed_resets(reading: &Value) -> Option<f64> {
+    reading["fiveHourResets"].as_f64()
+}
+
+#[test]
+fn the_contract_surface_keeps_its_own_shape() {
+    let out = agent_usage_model::contract::eval("usage.parse", &json!({"body": body()})).unwrap();
+    assert!(out.get("reading").is_none());
+}
+
+// -- M3: events -------------------------------------------------------------------------------
+
+#[test]
+fn a_seat_in_an_event_needs_no_provider() {
+    for event in [
+        json!({"event": "profile", "poll": 300, "linked": {"account": "a", "organization": "o"}}),
+        json!({"event": "folderLooked", "changed": false, "now": NOW,
+               "seen": {"account": "a", "organization": null, "email": "ann@example.com"}}),
+    ] {
+        host::event_from_json(&event).unwrap();
+    }
+    // and a provider that is given is still read
+    host::event_from_json(
+        &json!({"event": "profile", "poll": 300, "linked": {"provider": "claude", "account": "a"}}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_failure_as_the_read_reports_it_is_an_events_failure() {
+    let own = |f: Value| {
+        host::event_from_json(&json!({"event": "usageFailed", "failure": f, "asked": NOW,
+                                      "generation": 0, "now": NOW, "key": "k1"}))
+    };
+    for f in [
+        json!({"kind": "busy"}),
+        json!({"kind": "http", "httpStatus": 500}),
+        json!({"kind": "offline"}),
+        json!({"kind": "network", "message": "timed out"}),
+        json!({"kind": "signInRejected"}),
+        json!({"kind": "unexpectedReply"}),
+        // the event's own forms still work
+        json!("rateLimited"),
+        json!({"http": 500}),
+        json!({"network": "offline"}),
+    ] {
+        own(f.clone()).unwrap_or_else(|e| panic!("{f}: {e}"));
+    }
+    // and the same failure gives the same state
+    let asked = asking();
+    let a = failed_twice(&asked, json!({"kind": "busy"}));
+    let b = failed_twice(&asked, json!("rateLimited"));
+    assert_eq!(a["state"], b["state"]);
+    assert_eq!(a["state"], "rateLimited");
+    assert!(matches!(
+        own(json!({"kind": "weird"})),
+        Err(Error::BadInput(_))
+    ));
+}
+
+#[test]
+fn a_field_an_event_does_not_have_is_refused_by_name() {
+    let tick = json!({"event": "tick", "now": NOW, "folderThere": true, "status_line": {"x": 1}});
+    match host::event_from_json(&tick) {
+        Err(Error::BadInput(why)) => assert!(why.contains("status_line"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    // a reading with the contract's old member names is not taken as one either
+    let reading =
+        json!({"fiveHour": 1.0, "fiveHourResetsAt": NOW, "fetchedAt": NOW, "source": "endpoint"});
+    let e = json!({"event": "usageAnswer", "usage": reading, "key": "k", "asked": NOW,
+                   "generation": 0, "now": NOW});
+    match host::event_from_json(&e) {
+        Err(Error::BadInput(why)) => assert!(why.contains("fiveHourResetsAt"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+// -- the view -----------------------------------------------------------------------------------
+
+#[test]
+fn the_view_says_what_a_host_shows_of_the_reader() {
+    let asked = asking();
+    let failed = failed_twice(
+        &asked,
+        json!({"kind": "network", "message": "it said \"no\""}),
+    );
+    let view = host::eval(
+        "reader.view",
+        &json!({"reader": failed["reader"], "now": NOW + 2.0}),
+    )
+    .unwrap();
+    for key in [
+        "state",
+        "stateKind",
+        "failureReason",
+        "usage",
+        "held",
+        "unconfirmed",
+        "creditsAt",
+        "numbersOwner",
+        "numbersAccount",
+        "numbersOrganization",
+        "numbersKey",
+        "generation",
+        "stopped",
+        "renewing",
+        "nextFetch",
+        "noPlanSince",
+        "plan",
+        "renewNote",
+        "failing",
+        "inFlight",
+        "onOtherAccount",
+        "watchesSignIn",
+        "resetReadAt",
+    ] {
+        assert!(view.get(key).is_some(), "{key} is missing: {view}");
+    }
+    assert_eq!(view["stateKind"], "failed");
+    assert_eq!(
+        view["failureReason"], "it said \"no\"",
+        "the reason is the words, not the escaped state word"
+    );
+    assert_ne!(view["state"], view["failureReason"]);
+    assert_eq!(view["failing"], true);
+    assert_eq!(view["usage"], Value::Null);
+
+    // numbers: a reading taken, whose they are, a reset to read for
+    let parsed = host::eval(
+        "usage.parse",
+        &json!({"body": body(), "now": NOW + 1.0, "source": "endpoint"}),
+    )
+    .unwrap();
+    let ok = step(
+        &asked["reader"],
+        json!({"event": "usageAnswer", "usage": parsed["reading"], "key": "k1", "asked": NOW,
+               "generation": 0, "now": NOW + 1.0}),
+    );
+    let ok = step(
+        &ok["reader"],
+        json!({"event": "lookupAnswer", "email": "ann@example.com", "key": "k1", "asked": NOW,
+               "generation": 0, "expected": null, "now": NOW + 2.0,
+               "account": "acct-1", "organization": "org-1"}),
+    );
+    let view = ReaderHandle::restore(&ok["reader"])
+        .unwrap()
+        .view(NOW + 3.0);
+    assert_eq!(view["state"], "ok");
+    assert_eq!(view["stateKind"], "ok");
+    assert_eq!(view["failureReason"], Value::Null);
+    assert_eq!(view["numbersOwner"], "ann@example.com");
+    assert_eq!(view["numbersAccount"], "acct-1");
+    assert_eq!(view["numbersOrganization"], "org-1");
+    assert_eq!(view["usage"]["fiveHour"], 100.0);
+    assert!(
+        view["resetReadAt"].is_number(),
+        "a full limit has its reset read planned"
+    );
+    assert_eq!(view["unconfirmed"], false);
+    assert_eq!(view["held"], Value::Null);
+    assert_eq!(view["stopped"], false);
+}
+
+// -- the renew rules ----------------------------------------------------------------------------
+
+#[test]
+fn the_renew_rules_are_host_ops() {
+    let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let renews = |folder: Value| {
+        host::eval("reader.renews_in", &json!({"reader": r, "folder": folder})).unwrap()["renewsIn"]
+            .clone()
+    };
+    assert_eq!(
+        renews(json!({"account": "acct-1", "organization": "org-1"})),
+        true
+    );
+    assert_eq!(
+        renews(json!({"account": "acct-2", "organization": "org-1"})),
+        false
+    );
+    let may = |auto: bool, folder: Value, last: Value, now: f64| {
+        host::eval(
+            "reader.may_renew_by_itself",
+            &json!({"reader": r, "autoRenew": auto, "folder": folder, "lastAttempt": last, "now": now}),
+        )
+        .unwrap()["mayRenewByItself"]
+            .clone()
+    };
+    let own = json!({"account": "acct-1", "organization": "org-1"});
+    assert_eq!(may(true, own.clone(), Value::Null, NOW), true);
+    assert_eq!(
+        may(false, own.clone(), Value::Null, NOW),
+        false,
+        "Renew off"
+    );
+    assert_eq!(
+        may(
+            true,
+            json!({"account": "acct-2", "organization": "org-1"}),
+            Value::Null,
+            NOW
+        ),
+        false,
+        "another account in the folder"
+    );
+    assert_eq!(
+        may(true, own.clone(), json!(NOW - 10.0), NOW),
+        false,
+        "tried a moment ago"
+    );
+    assert_eq!(
+        may(true, own, json!(NOW - 86_400.0), NOW),
+        true,
+        "tried long ago"
+    );
+    assert!(host::eval("reader.renews_in", &json!({})).is_err());
+}
+
+// -- the profile --------------------------------------------------------------------------------
+
+#[test]
+fn profile_parse_names_the_organisation() {
+    let reply = json!({"account": {"uuid": "acct-1", "email_address": "ann@example.com"},
+                       "organization": {"uuid": "org-1", "name": "  Side Lab "}});
+    let out = host::eval("profile.parse", &json!({"body": reply})).unwrap();
+    assert_eq!(out["organizationName"], "Side Lab");
+    let out = host::eval(
+        "profile.parse",
+        &json!({"body": {"organization": {"name": " "}}}),
+    )
+    .unwrap();
+    assert_eq!(out["organizationName"], Value::Null);
+}
+
+// -- restarting -----------------------------------------------------------------------------------
+
+#[test]
+fn a_reader_restored_mid_read_waits_for_nobody_after_resume() {
+    let asked = asking();
+    assert_eq!(asked["inFlight"], true);
+    let kept = asked["reader"].clone();
+    // restored as it was: the read is still "in flight", the next tick asks for nothing
+    let mut stuck = ReaderHandle::restore(&kept).unwrap();
+    let tick =
+        json!({"event": "tick", "now": NOW + 86_400.0, "statusLine": null, "folderThere": true});
+    let actions = stuck.handle_json(&tick).unwrap();
+    assert!(
+        actions
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["action"] == "save"),
+        "{actions}"
+    );
+    // resumed: the read is forgotten, and the next tick starts again with the sign-in
+    let mut resumed = ReaderHandle::resume(&kept).unwrap();
+    assert!(!resumed.machine().in_flight());
+    let actions = resumed.handle_json(&tick).unwrap();
+    let first = &actions.as_array().unwrap()[0];
+    assert_eq!(first["action"], "readSignIn", "{actions}");
+    // the answer of the read that was under way is the old generation's and is dropped
+    let before = ReaderHandle::resume(&kept).unwrap();
+    let late = json!({"event": "usageFailed", "failure": "rateLimited", "asked": NOW,
+                      "generation": 0, "now": NOW + 5.0, "key": "k1"});
+    let mut after = before.clone();
+    after.handle_json(&late).unwrap();
+    assert_eq!(
+        after.machine().backoff(),
+        0.0,
+        "an answer to a read that is gone counts for nothing"
+    );
+    // as an op
+    let out = host::eval("reader.resume", &json!({"reader": kept})).unwrap();
+    assert!(out["reader"].is_object());
+}
+
+// -- pace -------------------------------------------------------------------------------------------
+
+#[test]
+fn pace_in_a_host_call_refuses_a_snapshot_without_a_time() {
+    let snaps = json!([{"five": 10.0, "fiveResetsAt": NOW + 3600.0}]);
+    match host::eval(
+        "pace.compute",
+        &json!({"limit": "five_hour", "snapshots": snaps, "now": NOW}),
+    ) {
+        Err(Error::BadInput(why)) => assert!(why.contains("at"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    let with_time = json!([{"at": NOW - 600.0, "five": 10.0, "fiveResetsAt": NOW + 3600.0},
+                           {"at": NOW, "five": 20.0, "fiveResetsAt": NOW + 3600.0}]);
+    assert!(host::eval(
+        "pace.compute",
+        &json!({"limit": "five_hour", "snapshots": with_time, "now": NOW})
+    )
+    .is_ok());
+}

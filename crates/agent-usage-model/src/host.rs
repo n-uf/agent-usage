@@ -20,11 +20,12 @@
 //! [`Action`]s and of a [`Usage`] (their serde forms, camelCase, a time in seconds, an amount
 //! as exact text).
 
-use crate::claude::reader::{Action, Event, ReaderMachine, Timing};
+use crate::claude::reader::{Action, Event, FetchState, ReaderMachine, Timing};
 use crate::error::Error;
 use crate::json::{self, num, Obj};
 use crate::model::{Source, Usage};
 use crate::ops::{self, Mode};
+use crate::time::Epoch;
 use serde_json::{json, Value};
 
 /// Every operation `eval` answers.
@@ -39,6 +40,10 @@ pub const OPS: &[&str] = &[
     "reader.belongs",
     "reader.new",
     "reader.handle",
+    "reader.resume",
+    "reader.view",
+    "reader.renews_in",
+    "reader.may_renew_by_itself",
     "limit.current",
     "limit.full",
     "limit.blocker",
@@ -61,6 +66,10 @@ pub fn eval(op: &str, input: &Value) -> Result<Value, Error> {
     match op {
         "reader.new" => reader_new(i),
         "reader.handle" => reader_handle(i),
+        "reader.resume" => reader_resume(i),
+        "reader.view" => reader_view(i),
+        "reader.renews_in" => reader_renews_in(i),
+        "reader.may_renew_by_itself" => reader_may_renew(i),
         other => ops::dispatch(other, input, Mode::Host)
             .unwrap_or_else(|| Err(Error::UnknownOp(other.into()))),
     }
@@ -101,17 +110,108 @@ impl ReaderHandle {
             .map_err(|why| bad(format!("not a reader snapshot: {why}")))
     }
 
+    /// A handle from a [`ReaderHandle::snapshot`] **after a restart**: what was under way (a
+    /// read in flight, a renewal) is forgotten and the next tick reads again, the sign-in first.
+    /// The way to restart a reader whose program went away mid-read; see
+    /// [`ReaderMachine::resume`]. ([`ReaderHandle::restore`] keeps everything as it was.)
+    pub fn resume(snapshot: &Value) -> Result<ReaderHandle, Error> {
+        let mut h = ReaderHandle::restore(snapshot)?;
+        h.machine.resume();
+        Ok(h)
+    }
+
     /// Handle an event given as JSON; the actions come back as a JSON array, in the order the
     /// host performs them.
     pub fn handle_json(&mut self, event: &Value) -> Result<Value, Error> {
         let event = event_from_json(event)?;
         Ok(actions_to_json(&self.machine.handle(event)))
     }
+
+    /// What a host shows of the reader at `now`, as JSON (the shape is in `docs/model.md`).
+    pub fn view(&self, now: Epoch) -> Value {
+        view_of(&self.machine, now)
+    }
+}
+
+/// The reader's view: its state and numbers, whose they are, and what the host asks of it
+/// (all of it through the getters; a time that is not known, such as "never", is `null`).
+///
+/// ```json
+/// { "state": "failed(\"HTTP 500\")", "stateKind": "failed", "failureReason": "HTTP 500",
+///   "usage": <reading>, "held": {"usage": <reading>, "key": "..."}, "unconfirmed": false,
+///   "creditsAt": 1800000000, "numbersOwner": "ann@example.com", "numbersAccount": "acct-1",
+///   "numbersOrganization": "org-1", "numbersKey": "74036f34", "generation": 3,
+///   "stopped": false, "renewing": false, "nextFetch": 1800000300, "noPlanSince": null,
+///   "plan": "Max 5x", "renewNote": null, "failing": true, "inFlight": false,
+///   "onOtherAccount": false, "watchesSignIn": false, "resetReadAt": 1800007202 }
+/// ```
+pub fn view_of(m: &ReaderMachine, now: Epoch) -> Value {
+    let state = m.state();
+    let reason = match state {
+        FetchState::Failed(why) => Some(why.clone()),
+        _ => None,
+    };
+    let reading = |u: Option<&Usage>| u.map_or(Value::Null, usage_to_json);
+    json!({
+        "state": state.word(),
+        "stateKind": state.kind(),
+        "failureReason": json::opt(reason),
+        "usage": reading(m.usage()),
+        "held": m.held().map_or(Value::Null, |h| json!({ "usage": usage_to_json(&h.usage), "key": h.key })),
+        "unconfirmed": m.unconfirmed(),
+        "creditsAt": json::epoch(m.credits_at()),
+        "numbersOwner": json::opt(m.numbers_owner()),
+        "numbersAccount": json::opt(m.numbers_account()),
+        "numbersOrganization": json::opt(m.numbers_organization()),
+        "numbersKey": json::opt(m.numbers_key()),
+        "generation": m.generation(),
+        "stopped": m.stopped(),
+        "renewing": m.renewing(),
+        "nextFetch": json::epoch(Some(m.next_fetch())),
+        "noPlanSince": json::epoch(m.no_plan_since()),
+        "plan": json::opt(m.plan()),
+        "renewNote": json::opt(m.renew_note()),
+        "failing": m.failing(),
+        "inFlight": m.in_flight(),
+        "onOtherAccount": m.on_other_account(),
+        "watchesSignIn": m.watches_sign_in(),
+        "resetReadAt": json::epoch(m.reset_read_at(now)),
+    })
 }
 
 /// An event from its JSON form (`{"event": "tick", "now": ..., ...}`).
+///
+/// A field the event does not have is refused, with the words that name it (a misspelt member
+/// is never silently ignored). A seat in an event (`linked`, `seen`) takes `provider` as
+/// optional: `claude` when it is not given. A `usageFailed` event's `failure` may be the
+/// failure object `au_claude_read` returns (`{"kind": "busy"}`, `{"kind": "http",
+/// "httpStatus": 500}`, `{"kind": "network", "message": "..."}`, ...) as well as the event's
+/// own form (`"rateLimited"`, `{"http": 500}`, `{"network": "..."}`).
 pub fn event_from_json(v: &Value) -> Result<Event, Error> {
-    serde_json::from_value(v.clone()).map_err(|why| bad(format!("not an event: {why}")))
+    let mut v = v.clone();
+    if let Some(f) = v.get("failure").filter(|_| v["event"] == "usageFailed") {
+        if let Some(own) = failure_from_read(f) {
+            v["failure"] = own;
+        }
+    }
+    serde_json::from_value(v).map_err(|why| bad(format!("not an event: {why}")))
+}
+
+/// A failure as `au_claude_read` words it (`kind`, `httpStatus`, `message`), in the form of
+/// [`Failure`](crate::claude::reader::Failure). `None`: it is not that form.
+fn failure_from_read(f: &Value) -> Option<Value> {
+    let o = f.as_object()?;
+    let kind = json::string(o.get("kind"))?;
+    Some(match kind {
+        "signInRejected" | "unexpectedReply" | "signInGone" | "noLimits" => Value::from(kind),
+        "busy" => Value::from("rateLimited"),
+        "offline" => json!({ "network": crate::claude::reader::OFFLINE }),
+        "network" => {
+            json!({ "network": json::string(o.get("message")).unwrap_or("network error") })
+        }
+        "http" => json!({ "http": num(o.get("httpStatus"))? as i64 }),
+        _ => return None,
+    })
 }
 
 /// The actions as a JSON array of `{"action": "fetchUsage", ...}` objects.
@@ -146,6 +246,53 @@ fn reader_new(i: &Obj) -> Result<Value, Error> {
         first,
     ));
     Ok(json!({ "reader": handle.snapshot(), "state": handle.machine().state().word() }))
+}
+
+/// The reader of an op's `reader` snapshot.
+fn reader_of(i: &Obj) -> Result<ReaderHandle, Error> {
+    ReaderHandle::restore(
+        i.get("reader")
+            .ok_or_else(|| bad("\"reader\" (a snapshot) is required"))?,
+    )
+}
+
+/// `reader.resume`: `reader` (a snapshot) as it is after a restart (see
+/// [`ReaderHandle::resume`]). Answers the next `reader` snapshot and the `state`.
+fn reader_resume(i: &Obj) -> Result<Value, Error> {
+    let handle = ReaderHandle::resume(
+        i.get("reader")
+            .ok_or_else(|| bad("\"reader\" (a snapshot) is required"))?,
+    )?;
+    Ok(json!({ "reader": handle.snapshot(), "state": handle.machine().state().word() }))
+}
+
+/// `reader.view`: `reader` (a snapshot) and `now`: [`view_of`].
+fn reader_view(i: &Obj) -> Result<Value, Error> {
+    let now = num(i.get("now")).ok_or_else(|| bad("\"now\" (seconds since 1970) is required"))?;
+    Ok(reader_of(i)?.view(now))
+}
+
+/// `reader.renews_in`: `reader` and `folder` (the seat the folder is signed in to now:
+/// `{account, organization, email}`, or none). Answers `{renewsIn}`: a renewal may run in the
+/// folder as it is, which is so for a profile linked to no account or to the folder's own.
+fn reader_renews_in(i: &Obj) -> Result<Value, Error> {
+    let h = reader_of(i)?;
+    let folder = ops::seat_of(i.get("folder"));
+    Ok(json!({ "renewsIn": h.machine().renews_in(folder.as_ref()) }))
+}
+
+/// `reader.may_renew_by_itself`: `reader`, `autoRenew` (the setting), `folder` (as in
+/// `reader.renews_in`), `lastAttempt` (when a renewal was last tried, or none) and `now`.
+/// Answers `{mayRenewByItself}`: Renew is on, none is under way, the folder is not on another
+/// account (as last seen nor now), and the last try was `renewSpacing` ago or more.
+fn reader_may_renew(i: &Obj) -> Result<Value, Error> {
+    let now = num(i.get("now")).ok_or_else(|| bad("\"now\" (seconds since 1970) is required"))?;
+    let h = reader_of(i)?;
+    let folder = ops::seat_of(i.get("folder"));
+    let auto = json::flag(i.get("autoRenew")).unwrap_or(false);
+    Ok(json!({
+        "mayRenewByItself": h.machine().may_renew_by_itself(auto, folder.as_ref(), num(i.get("lastAttempt")), now)
+    }))
 }
 
 /// `reader.handle`: `reader` (a snapshot) and `event`. Answers the next `reader` snapshot, the
