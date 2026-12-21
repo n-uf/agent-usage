@@ -32,6 +32,11 @@ rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
 remap=("--remap-path-prefix=$root=/agent-usage" "--remap-path-prefix=$cargo_home=/cargo" "--remap-path-prefix=$rustup_home=/rustup")
 case "$target_dir" in "$root"/*) ;; *) remap+=("--remap-path-prefix=$target_dir=/target") ;; esac
 export RUSTFLAGS="${RUSTFLAGS:-} ${remap[*]}"
+# the same for C that a dependency compiles (ring's, in the `http` build): __FILE__ in its
+# objects would carry the registry path of the building machine
+cmap="-ffile-prefix-map=$root=/agent-usage -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$rustup_home=/rustup"
+case "$target_dir" in "$root"/*) ;; *) cmap="$cmap -ffile-prefix-map=$target_dir=/target" ;; esac
+export CFLAGS_aarch64_apple_darwin="${CFLAGS_aarch64_apple_darwin:-} $cmap"
 
 features=()
 if [ -n "${AGENT_USAGE_FEATURES:-}" ]; then features=(--features "agent-usage-ffi/${AGENT_USAGE_FEATURES}"); fi

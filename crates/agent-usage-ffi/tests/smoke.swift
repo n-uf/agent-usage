@@ -25,32 +25,79 @@ au_reader_free(reader)
 // The callback runs on the thread that called `au_claude_read` and must answer before it
 // returns, so it waits on a semaphore: call `au_claude_read` off the main thread.
 
-/// Follows a redirect only to https on the same host: the token goes nowhere else. Any other
-/// redirect is not followed and its own reply (the 3xx) is what the library is given.
-final class SameHostRedirects: NSObject, URLSessionTaskDelegate {
+/// The origin of a URL for the redirect rule: scheme, host and port (https defaults to 443).
+func origin(_ url: URL?) -> String? {
+    guard let url, let host = url.host?.lowercased() else { return nil }
+    return "\(url.scheme ?? "")://\(host):\(url.port ?? 443)"
+}
+
+/// What one request collects while it runs, and hands to the waiting thread.
+final class Reply: @unchecked Sendable {
+    let done = DispatchSemaphore(value: 0)
+    let maxBody: Int
+    var data = Data()
+    var response: URLResponse?
+    var error: Error?
+    var truncated = false       // the body reached max_body: the task was stopped, not failed
+    var timedOut = false        // the whole-request limit passed
+    init(maxBody: Int) { self.maxBody = maxBody }
+}
+
+/// The session's delegate: collects each reply, stops a body at `max_body` while it streams,
+/// and follows a redirect only to https on the same host AND port (the token goes nowhere
+/// else). Any other redirect is not followed and its own reply (the 3xx) is what the library
+/// is given.
+final class UsageHttp: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private var session: URLSession!
+    private var replies: [Int: Reply] = [:]
+    private let lock = NSLock()
+
+    init(configuration: URLSessionConfiguration = .ephemeral) {
+        super.init()
+        // a backstop: the request's own limit (`timeout_secs`, the whole request) is enforced
+        // per call below, since a session's resource timeout cannot change per request
+        configuration.timeoutIntervalForResource = 120
+        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    }
+
+    private func reply(_ task: URLSessionTask) -> Reply? {
+        lock.lock(); defer { lock.unlock() }
+        return replies[task.taskIdentifier]
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
-        if let to = request.url, to.scheme == "https", to.host == task.originalRequest?.url?.host {
+        if let to = request.url, to.scheme == "https",
+           origin(to) == origin(task.originalRequest?.url) {
             completionHandler(request)
         } else {
             completionHandler(nil)
         }
     }
-}
 
-/// What the data task hands back to the waiting thread.
-final class Reply: @unchecked Sendable {
-    var data: Data?
-    var response: URLResponse?
-    var error: Error?
-}
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                    didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        reply(dataTask)?.response = response
+        completionHandler(.allow)
+    }
 
-final class UsageHttp {
-    let session: URLSession
-    init(configuration: URLSessionConfiguration = .ephemeral) {
-        session = URLSession(configuration: configuration, delegate: SameHostRedirects(), delegateQueue: nil)
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let r = reply(dataTask) else { return }
+        r.data.append(data.prefix(max(0, r.maxBody - r.data.count)))
+        if r.data.count >= r.maxBody && data.count > 0 && !r.truncated {
+            // read no more than max_body: stop the transfer here
+            r.truncated = true
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let r = reply(task) else { return }
+        r.error = error
+        r.done.signal()
     }
 
     func get(_ req: UnsafePointer<AuHttpRequest>, _ sink: OpaquePointer?) {
@@ -58,7 +105,8 @@ final class UsageHttp {
         guard let url = URL(string: String(cString: r.url)), url.scheme == "https" else {
             au_http_fail(sink, 2, "not an https url"); return
         }
-        var request = URLRequest(url: url, timeoutInterval: r.timeout_secs)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: r.timeout_secs)
         var p = r.headers                                    // name, value, name, value, ..., NULL
         while let name = p?.pointee, let value = p?.advanced(by: 1).pointee {
             request.setValue(String(cString: value), forHTTPHeaderField: String(cString: name))
@@ -67,15 +115,21 @@ final class UsageHttp {
         if let bearer = r.bearer {                           // valid only in this callback
             request.setValue("Bearer " + String(cString: bearer), forHTTPHeaderField: "Authorization")
         }
-        let reply = Reply()
-        let done = DispatchSemaphore(value: 0)
-        session.dataTask(with: request) { data, response, error in
-            reply.data = data; reply.response = response; reply.error = error
-            done.signal()
-        }.resume()
-        done.wait()                                          // never on the main thread
+        let reply = Reply(maxBody: r.max_body)
+        let task = session.dataTask(with: request)
+        lock.lock(); replies[task.taskIdentifier] = reply; lock.unlock()
+        // the whole request, not only the time between bytes
+        let limit = DispatchWorkItem { reply.timedOut = true; task.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + r.timeout_secs, execute: limit)
+        task.resume()
+        reply.done.wait()                                    // never on the main thread
+        limit.cancel()
+        lock.lock(); replies[task.taskIdentifier] = nil; lock.unlock()
 
-        if let error = reply.error {
+        if reply.timedOut {
+            au_http_fail(sink, 1, nil); return               // timed out
+        }
+        if let error = reply.error, !(reply.truncated && (error as? URLError)?.code == .cancelled) {
             switch (error as? URLError)?.code {
             case .notConnectedToInternet?, .networkConnectionLost?, .dataNotAllowed?:
                 au_http_fail(sink, 0, nil)                   // offline
@@ -89,9 +143,8 @@ final class UsageHttp {
         guard let http = reply.response as? HTTPURLResponse else {
             au_http_fail(sink, 2, "not an http reply"); return
         }
-        let body = (reply.data ?? Data()).prefix(r.max_body)
-        body.withUnsafeBytes { raw in
-            au_http_respond(sink, Int32(http.statusCode), raw.bindMemory(to: UInt8.self).baseAddress, body.count)
+        reply.data.withUnsafeBytes { raw in
+            au_http_respond(sink, Int32(http.statusCode), raw.bindMemory(to: UInt8.self).baseAddress, reply.data.count)
         }
     }
 }
@@ -101,12 +154,20 @@ final class UsageHttp {
 final class Canned: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var lastAuthorization: String?
     nonisolated(unsafe) static var lost = false
+    nonisolated(unsafe) static var huge = false
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Canned.lastAuthorization = request.value(forHTTPHeaderField: "Authorization")
         if Canned.lost {
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return
+        }
+        if Canned.huge {                                     // 3 MiB, in chunks, past max_body
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            for _ in 0..<6 { client?.urlProtocol(self, didLoad: Data(repeating: 0x20, count: 512 * 1024)) }
+            client?.urlProtocolDidFinishLoading(self)
+            return
         }
         let body = Data("{\"five_hour\": {\"utilization\": 41, \"resets_at\": \"2027-01-15T10:00:00Z\"}}".utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
@@ -158,6 +219,18 @@ Canned.lost = true                                           // URLError.network
 let lost = readOffMain("{\"now\": 1800000000}")
 guard lost.contains("\"outcome\":\"offline\"") else { fail("a lost connection is offline: \(lost)") }
 Canned.lost = false
+
+// a reply past max_body is cut where it streams, and the library is told so (no crash, no
+// unbounded buffer)
+Canned.huge = true
+let huge = readOffMain("{\"now\": 1800000000}")
+guard huge.contains("\"outcome\":\"unexpectedReply\"") else { fail("a body past max_body: \(huge)") }
+Canned.huge = false
+
+// a redirect is followed only to the same https origin: host AND port
+guard origin(URL(string: "https://example.com/a")) == origin(URL(string: "https://example.com:443/b")),
+      origin(URL(string: "https://example.com/a")) != origin(URL(string: "https://example.com:8443/a")),
+      origin(URL(string: "https://example.com/a")) != origin(URL(string: "http://example.com/a")) else { fail("origin()") }
 
 // a host with no transport: the library has none of its own
 auHost.http = nil
