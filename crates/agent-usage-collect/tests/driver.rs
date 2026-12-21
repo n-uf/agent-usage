@@ -9,8 +9,8 @@ use agent_usage_collect::client::{ClaudeClient, ClientConfig};
 use agent_usage_collect::credentials::SignIn;
 use agent_usage_collect::transport::TransportError;
 use agent_usage_collect::{CacheLink, Driver, DriverConfig};
-use agent_usage_model::model::Seat;
-use agent_usage_model::reader::{Action, Event, FetchState, ReaderMachine, Timing};
+use agent_usage_model::claude::reader::{Action, Event, FetchState, ReaderMachine, Timing};
+use agent_usage_model::{Seat, Source};
 use common::{fake_claude, FakeClock, FakeCredentials, FakeTransport, TempDir, NOW, PROFILE_BODY};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -50,7 +50,7 @@ fn rig_with(
         c.base_environment = Some(Default::default());
         c
     });
-    let machine = ReaderMachine::new(Timing::new(300.0, "Anthropic"), Some(seat()), NOW);
+    let machine = ReaderMachine::new(Timing::new(300.0, Source::Endpoint), Some(seat()), NOW);
     let driver = Driver::new(
         machine,
         client,
@@ -85,10 +85,10 @@ fn a_first_tick_reads_the_sign_in_the_account_and_the_numbers() {
     let mut r = rig(FakeTransport::new(), None);
     let actions = r.driver.tick(None, true);
     let m = r.driver.machine();
-    assert_eq!(m.state, FetchState::Ok);
-    assert_eq!(m.usage.as_ref().unwrap().five_hour, Some(41.0));
-    assert_eq!(m.numbers_owner.as_deref(), Some("ann@example.com"));
-    assert_eq!(m.numbers_account.as_deref(), Some("acct-1"));
+    assert_eq!(m.state().clone(), FetchState::Ok);
+    assert_eq!(m.usage().unwrap().five_hour, Some(41.0));
+    assert_eq!(m.numbers_owner(), Some("ann@example.com"));
+    assert_eq!(m.numbers_account(), Some("acct-1"));
     assert_eq!(r.creds.reads.load(Ordering::SeqCst), 1);
     assert_eq!(r.transport.count("profile"), 1);
     assert_eq!(r.transport.count("usage"), 1);
@@ -134,9 +134,9 @@ fn a_busy_answer_backs_off_as_the_machine_says() {
     let mut r = rig(t, None);
     r.driver.tick(None, true);
     let m = r.driver.machine();
-    assert_eq!(m.state, FetchState::RateLimited);
-    assert_eq!(m.backoff, 120.0);
-    assert_eq!(m.next_fetch, NOW + 300.0 + 120.0);
+    assert_eq!(m.state().clone(), FetchState::RateLimited);
+    assert_eq!(m.backoff(), 120.0);
+    assert_eq!(m.next_fetch(), NOW + 300.0 + 120.0);
 }
 
 #[test]
@@ -146,11 +146,11 @@ fn a_busy_answer_asks_claude_code_at_once_and_its_numbers_stand() {
     let mut r = rig(t, Some("ok"));
     r.driver.tick(None, true);
     let m = r.driver.machine();
-    assert_eq!(m.state, FetchState::Ok);
-    let u = m.usage.as_ref().unwrap();
-    assert_eq!(u.source, "Claude Code");
+    assert_eq!(m.state().clone(), FetchState::Ok);
+    let u = m.usage().unwrap();
+    assert_eq!(u.source, Source::ClaudeCode);
     assert_eq!(u.five_hour, Some(33.0));
-    assert_eq!(m.backoff, 0.0);
+    assert_eq!(m.backoff(), 0.0);
     assert_eq!(runs(&r), 1);
 }
 
@@ -160,7 +160,7 @@ fn when_claude_code_gives_nothing_either_the_direct_failure_stands() {
     t.reply("usage", 429, "{}");
     let mut r = rig(t, Some("error"));
     r.driver.tick(None, true);
-    assert_eq!(r.driver.machine().state, FetchState::RateLimited);
+    assert_eq!(r.driver.machine().state().clone(), FetchState::RateLimited);
     assert_eq!(runs(&r), 1); // asked once, never again for the failure of the ask
 }
 
@@ -171,7 +171,7 @@ fn a_server_error_without_a_fallback_is_an_http_failure() {
     let mut r = rig(t, None);
     r.driver.tick(None, true);
     assert_eq!(
-        r.driver.machine().state,
+        r.driver.machine().state().clone(),
         FetchState::Failed("HTTP 503".into())
     );
 }
@@ -183,8 +183,8 @@ fn a_rejected_sign_in_is_expired_and_never_asks_claude_code() {
         t.reply("usage", code, "{}");
         let mut r = rig(t, Some("ok"));
         let actions = r.driver.tick(None, true);
-        assert_eq!(r.driver.machine().state, FetchState::Expired);
-        assert!(r.driver.machine().login_rejected);
+        assert_eq!(r.driver.machine().state().clone(), FetchState::Expired);
+        assert!(r.driver.machine().login_rejected());
         assert!(actions.iter().any(|a| matches!(a, Action::ConsiderRenew)));
         assert_eq!(runs(&r), 0, "{code}");
     }
@@ -197,7 +197,7 @@ fn offline_is_failed_offline_and_never_asks_claude_code() {
     let mut r = rig(t, Some("ok"));
     r.driver.tick(None, true);
     assert_eq!(
-        r.driver.machine().state,
+        r.driver.machine().state().clone(),
         FetchState::Failed("offline".into())
     );
     assert_eq!(runs(&r), 0);
@@ -210,7 +210,7 @@ fn a_garbage_200_asks_claude_code_and_with_none_is_an_unexpected_reply() {
     let mut r = rig(t, None);
     r.driver.tick(None, true);
     assert_eq!(
-        r.driver.machine().state,
+        r.driver.machine().state().clone(),
         FetchState::Failed("unexpected reply".into())
     );
 }
@@ -225,7 +225,7 @@ fn no_sign_in_and_a_refused_one_are_told_apart_and_nothing_is_asked() {
         let mut r = rig(FakeTransport::new(), None);
         *r.creds.answer.lock().unwrap() = Some(answer);
         r.driver.tick(None, true);
-        assert_eq!(r.driver.machine().state, state);
+        assert_eq!(r.driver.machine().state().clone(), state);
         assert_eq!(r.transport.count("usage"), 0);
     }
 }
@@ -241,12 +241,9 @@ fn another_accounts_profile_reply_is_not_the_folders() {
     let mut r = rig(t, None);
     r.driver.tick(None, true);
     // the numbers are read for the token's own account (the machine tells it from the linked seat)
-    assert_eq!(
-        r.driver.machine().numbers_owner.as_deref(),
-        Some("main@example.com")
-    );
+    assert_eq!(r.driver.machine().numbers_owner(), Some("main@example.com"));
     // and its plan facts were not used as the folder's
-    assert!(r.driver.machine().plan_facts.is_none());
+    assert!(r.driver.machine().plan_facts().is_none());
 }
 
 #[test]
@@ -257,19 +254,19 @@ fn a_failed_account_lookup_holds_the_first_reading() {
     r.driver.tick(None, true);
     let m = r.driver.machine();
     assert!(
-        m.held.is_some(),
+        m.held().is_some(),
         "a reading whose account is unknown is held"
     );
-    assert!(m.usage.is_none());
+    assert!(m.usage().is_none());
 }
 
 #[test]
 fn a_stale_answer_after_the_folder_moved_is_dropped() {
     let mut r = rig(FakeTransport::new(), None);
     r.driver.tick(None, true);
-    let before = r.driver.machine().generation;
+    let before = r.driver.machine().generation();
     let acts = r.driver.handle(Event::FolderMoved { now: NOW + 1.0 });
-    assert_eq!(r.driver.machine().generation, before + 1);
+    assert_eq!(r.driver.machine().generation(), before + 1);
     assert!(acts
         .iter()
         .all(|a| !matches!(a, Action::NumbersTaken { .. })));
@@ -300,9 +297,9 @@ fn two_readers_of_one_seat_ask_the_endpoint_once() {
     assert_eq!(b.transport.count("usage"), 0);
     // b has the numbers, read for its own token's account
     let m = b.driver.machine();
-    assert_eq!(m.usage.as_ref().unwrap().five_hour, Some(41.0));
-    assert_eq!(m.state, FetchState::Ok);
-    assert_eq!(m.numbers_owner.as_deref(), Some("ann@example.com"));
+    assert_eq!(m.usage().unwrap().five_hour, Some(41.0));
+    assert_eq!(m.state().clone(), FetchState::Ok);
+    assert_eq!(m.numbers_owner(), Some("ann@example.com"));
     // and the file holds the seat's numbers, no token
     let e = cache.read("acct-1/org-1", NOW).unwrap();
     assert_eq!(e.record.numbers_account.as_deref(), Some("acct-1"));
@@ -333,8 +330,8 @@ fn the_process_that_falls_back_shares_claude_codes_numbers() {
     a.transport.reply("usage", 429, "{}");
     a.driver.tick(None, true);
     assert_eq!(
-        a.driver.machine().usage.as_ref().unwrap().source,
-        "Claude Code"
+        a.driver.machine().usage().unwrap().source,
+        Source::ClaudeCode
     );
     let e = cache.read("acct-1/org-1", NOW).unwrap();
     assert!(e.is_ok());
@@ -342,10 +339,7 @@ fn the_process_that_falls_back_shares_claude_codes_numbers() {
     b.driver.tick(None, true);
     assert_eq!(b.transport.count("usage"), 0);
     assert_eq!(runs(&b), 0);
-    assert_eq!(
-        b.driver.machine().usage.as_ref().unwrap().five_hour,
-        Some(33.0)
-    );
+    assert_eq!(b.driver.machine().usage().unwrap().five_hour, Some(33.0));
 }
 
 #[test]
@@ -354,7 +348,7 @@ fn a_failure_is_shared_and_the_others_do_not_ask_claude_code_again() {
     a.transport.reply("usage", 500, "");
     a.driver.tick(None, true);
     assert_eq!(
-        a.driver.machine().state,
+        a.driver.machine().state().clone(),
         FetchState::Failed("HTTP 500".into())
     );
     assert_eq!(runs(&a), 1);
@@ -368,7 +362,7 @@ fn a_failure_is_shared_and_the_others_do_not_ask_claude_code_again() {
         "the one that wrote the failure already asked Claude Code"
     );
     assert_eq!(
-        b.driver.machine().state,
+        b.driver.machine().state().clone(),
         FetchState::Failed("HTTP 500".into())
     );
 }
@@ -385,7 +379,7 @@ fn a_busy_answer_is_shared_with_its_backoff() {
     b.clock.advance(60.0);
     b.driver.tick(None, true);
     assert_eq!(b.transport.count("usage"), 0);
-    assert_eq!(b.driver.machine().state, FetchState::RateLimited);
+    assert_eq!(b.driver.machine().state().clone(), FetchState::RateLimited);
 }
 
 #[test]
@@ -395,7 +389,7 @@ fn a_rejected_sign_in_is_one_readers_own_and_never_shared() {
     a.driver.tick(None, true);
     assert!(cache.read("acct-1/org-1", NOW).is_none());
     b.driver.tick(None, true);
-    assert_eq!(b.driver.machine().state, FetchState::Ok);
+    assert_eq!(b.driver.machine().state().clone(), FetchState::Ok);
 }
 
 // -- the cache is the seat's, never the profile's ------------------------------------------------
@@ -440,10 +434,7 @@ fn another_account_never_gets_the_numbers_of_the_one_before_it() {
         1,
         "its own request, not a shared one"
     );
-    assert_eq!(
-        b.driver.machine().usage.as_ref().unwrap().five_hour,
-        Some(77.0)
-    );
+    assert_eq!(b.driver.machine().usage().unwrap().five_hour, Some(77.0));
     assert_eq!(
         entries(&cache),
         vec![
@@ -478,10 +469,7 @@ fn one_profile_that_switches_account_is_not_shown_the_old_accounts_numbers() {
         None,
     );
     a.driver.tick(None, true);
-    assert_eq!(
-        a.driver.machine().usage.as_ref().unwrap().five_hour,
-        Some(41.0)
-    );
+    assert_eq!(a.driver.machine().usage().unwrap().five_hour, Some(41.0));
 
     // the folder signs in to another account: a new token, another profile, other numbers
     a.driver.handle(Event::FolderMoved { now: NOW + 1.0 });
@@ -494,8 +482,8 @@ fn one_profile_that_switches_account_is_not_shown_the_old_accounts_numbers() {
     a.driver.tick(None, true);
     assert_eq!(a.transport.count("usage"), 2, "asked for the new account");
     let m = a.driver.machine();
-    assert_eq!(m.usage.as_ref().unwrap().five_hour, Some(77.0));
-    assert_eq!(m.numbers_account.as_deref(), Some("acct-2"));
+    assert_eq!(m.usage().unwrap().five_hour, Some(77.0));
+    assert_eq!(m.numbers_account(), Some("acct-2"));
     assert_eq!(
         cache
             .read("acct-2/org-2", NOW + 3.0)
@@ -512,7 +500,7 @@ fn an_entry_filed_under_the_seat_but_naming_another_account_is_not_served() {
     let dir = TempDir::new("driver-misfiled");
     let cache = Cache::open(dir.path()).unwrap();
     // a young, good entry in acct-2's place that says it is acct-1's
-    let mut u = agent_usage_model::model::Usage::empty(NOW, "Anthropic");
+    let mut u = agent_usage_model::Usage::empty(NOW, Source::Endpoint);
     u.five_hour = Some(41.0);
     let mut e = agent_usage_collect::file::Entry::new("acct-2/org-2", "ok", Some(&u), NOW);
     e.record.numbers_account = Some("acct-1".into());
@@ -529,10 +517,7 @@ fn an_entry_filed_under_the_seat_but_naming_another_account_is_not_served() {
     );
     b.driver.tick(None, true);
     assert_eq!(b.transport.count("usage"), 1);
-    assert_eq!(
-        b.driver.machine().usage.as_ref().unwrap().five_hour,
-        Some(77.0)
-    );
+    assert_eq!(b.driver.machine().usage().unwrap().five_hour, Some(77.0));
 }
 
 #[test]
@@ -549,7 +534,7 @@ fn no_seat_known_means_no_cache_and_a_held_reading_is_never_written() {
     );
     r.driver.tick(None, true);
     assert!(
-        r.driver.machine().held.is_some(),
+        r.driver.machine().held().is_some(),
         "held until its account is known"
     );
     assert_eq!(r.transport.count("usage"), 1, "the numbers are still read");
@@ -595,7 +580,7 @@ fn a_seat_whose_lock_is_held_elsewhere_is_waited_for_not_asked_twice() {
     assert_eq!(r.transport.count("usage"), 0, "no request of its own");
     assert_eq!(runs(&r), 0, "and Claude Code is not asked either");
     assert_eq!(
-        r.driver.machine().state,
+        r.driver.machine().state().clone(),
         FetchState::Failed(agent_usage_collect::driver::BUSY_ELSEWHERE.into())
     );
     assert!(entries(&cache).is_empty());
@@ -611,7 +596,7 @@ fn an_entry_older_than_the_readers_own_numbers_is_not_served() {
     let mut a = rig_with(FakeTransport::new(), FakeClock::new(NOW), Some(link), None);
     a.driver.tick(None, true); // its own numbers, read at NOW (and written at NOW)
     let entry_at = |at: f64, five: f64| {
-        let mut u = agent_usage_model::model::Usage::empty(at, "Anthropic");
+        let mut u = agent_usage_model::Usage::empty(at, Source::Endpoint);
         u.five_hour = Some(five);
         let mut e = agent_usage_collect::file::Entry::new("acct-1/org-1", "ok", Some(&u), at);
         e.record.numbers_account = Some("acct-1".into());
@@ -627,19 +612,13 @@ fn an_entry_older_than_the_readers_own_numbers_is_not_served() {
         2,
         "read again, not served the older numbers"
     );
-    assert_eq!(
-        a.driver.machine().usage.as_ref().unwrap().five_hour,
-        Some(41.0)
-    );
+    assert_eq!(a.driver.machine().usage().unwrap().five_hour, Some(41.0));
     // numbers newer than ours are served
     cache.write(&entry_at(NOW + 400.0, 9.0)).unwrap();
     a.clock.advance(301.0);
     a.driver.tick(None, true);
     assert_eq!(a.transport.count("usage"), 2);
-    assert_eq!(
-        a.driver.machine().usage.as_ref().unwrap().five_hour,
-        Some(9.0)
-    );
+    assert_eq!(a.driver.machine().usage().unwrap().five_hour, Some(9.0));
 }
 
 #[test]

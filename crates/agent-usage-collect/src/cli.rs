@@ -24,8 +24,8 @@ use crate::clock::Clock;
 use crate::environment;
 use crate::locate::is_executable;
 use crate::process::{self, leader, no_sigpipe, reap, signal_group, wait_ended, Leader};
-use agent_usage_model::model::Usage;
-use agent_usage_model::usage;
+use agent_usage_model::claude::usage;
+use agent_usage_model::{Source, Usage};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File};
@@ -85,8 +85,8 @@ pub struct AskConfig {
     pub grace: Duration,
     /// The environment the allow-list is taken from; `None`: this process's.
     pub base_environment: Option<BTreeMap<String, String>>,
-    /// How the numbers name their source (cl_audit: "Claude Code").
-    pub source: String,
+    /// How the numbers name their source (`Source::ClaudeCode`, the word "Claude Code").
+    pub source: Source,
 }
 
 impl AskConfig {
@@ -98,7 +98,7 @@ impl AskConfig {
             timeout: Duration::from_secs(30),
             grace: Duration::from_millis(1500),
             base_environment: None,
-            source: "Claude Code".to_string(),
+            source: Source::ClaudeCode,
         }
     }
 }
@@ -439,7 +439,7 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
     } // else: it ends when whatever holds the pipe lets go; the thread is not waited for
 
     let now = clock.now();
-    let numbers = usage::from_claude_code(&lines, USAGE_ID, now, &cfg.source);
+    let numbers = usage::from_claude_code(&lines, USAGE_ID, now, cfg.source.clone());
     let no_limits = numbers.is_none() && usage::claude_code_said_no_limits(&lines, USAGE_ID);
     let end = if answered {
         End::Answered

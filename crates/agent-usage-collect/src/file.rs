@@ -16,9 +16,9 @@
 //! the numbers were read; `nextTry` is the earliest time anyone should ask again (the
 //! reader's backoff after a busy answer, shared so the other processes honour it).
 
-use agent_usage_model::model::{Credits, ScopedLimit, Usage};
 use agent_usage_model::record::StatusRecord;
 use agent_usage_model::time::Epoch;
+use agent_usage_model::{Credits, ScopedLimit, Source, Usage};
 use serde_json::{json, Map, Value};
 
 /// The `cache.version` this build writes and reads.
@@ -65,7 +65,7 @@ impl Entry {
 
     /// The numbers the entry holds, as the model's [`Usage`].
     pub fn usage(&self) -> Option<Usage> {
-        self.record.usage("cache")
+        self.record.usage(Source::Other("cache".to_string()))
     }
 
     /// The entry says the last read was good.
@@ -128,7 +128,11 @@ pub fn encode(e: &Entry) -> Value {
         m.insert("credits".into(), credits_value(c));
     }
     put(&mut m, "creditsAt", r.credits_at);
-    put_str(&mut m, "source", &r.source);
+    put_str(
+        &mut m,
+        "source",
+        &r.source.as_ref().map(|s| s.as_str().to_string()),
+    );
     put_str(&mut m, "plan", &r.plan);
     put(&mut m, "nextTry", r.next_try);
     put(&mut m, "noPlanSince", r.no_plan_since);
@@ -178,7 +182,7 @@ mod tests {
     use agent_usage_model::decimal::Decimal;
 
     fn usage() -> Usage {
-        let mut u = Usage::empty(1_800_000_000.5, "Anthropic");
+        let mut u = Usage::empty(1_800_000_000.5, Source::Endpoint);
         u.five_hour = Some(41.0);
         u.five_hour_resets = Some(1_800_003_000.0);
         u.weekly = Some(12.5);
@@ -214,7 +218,7 @@ mod tests {
         assert_eq!(u.five_hour, Some(41.0));
         assert_eq!(u.weekly_resets, Some(1_800_400_000.0));
         assert_eq!(u.fetched_at, 1_800_000_000.5);
-        assert_eq!(u.source, "Anthropic");
+        assert_eq!(u.source, Source::Endpoint);
         assert_eq!(u.scoped[0].name, "Lab");
         let c = u.credits.expect("credits");
         assert_eq!(c.used.map(|d| d.to_string()), Some("4.2".into()));

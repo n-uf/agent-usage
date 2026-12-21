@@ -22,7 +22,7 @@ fn a_read_returns_numbers_account_and_plan_and_no_token() {
     // stamped when it was read: the call's `now`, moved on by what the call took
     let at = v["usage"]["fetchedAt"].as_f64().unwrap();
     assert!((NOW..NOW + 2.0).contains(&at), "{at}");
-    assert_eq!(v["usage"]["source"], "Anthropic");
+    assert_eq!(v["usage"]["source"], "endpoint");
     assert_eq!(v["profile"]["email"], "ann@example.com");
     assert_eq!(v["profile"]["organizationName"], "Side Lab");
     assert_eq!(v["profile"]["plan"]["verdict"], "paid");

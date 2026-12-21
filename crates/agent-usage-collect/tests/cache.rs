@@ -6,7 +6,7 @@ mod common;
 use agent_usage_collect::cache::{Cache, Policy, Served};
 use agent_usage_collect::file::Entry;
 use agent_usage_collect::Clock;
-use agent_usage_model::model::Usage;
+use agent_usage_model::{Source, Usage};
 use common::{FakeClock, TempDir, NOW};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn good(key: &str, at: f64, five: f64) -> Entry {
-    let mut u = Usage::empty(at, "Anthropic");
+    let mut u = Usage::empty(at, Source::Endpoint);
     u.five_hour = Some(five);
     u.weekly = Some(10.0);
     Entry::new(key, "ok", Some(&u), at)

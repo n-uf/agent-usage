@@ -19,11 +19,10 @@
 use crate::clock::{Clock, SystemClock};
 use crate::secret::Secret;
 use crate::transport::{HttpRequest, Transport, TransportError};
-use agent_usage_model::json;
-use agent_usage_model::model::Usage;
-use agent_usage_model::plan::PlanFacts;
-use agent_usage_model::reader::{Failure, OFFLINE};
-use agent_usage_model::usage;
+use agent_usage_model::claude::plan::PlanFacts;
+use agent_usage_model::claude::reader::{Failure, OFFLINE};
+use agent_usage_model::claude::usage;
+use agent_usage_model::{Source, Usage};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,8 +41,9 @@ pub struct ClientConfig {
     pub user_agent: String,
     /// Each request's time limit (cl_audit: 20 s).
     pub timeout: Duration,
-    /// How the numbers name their source (cl_audit: "Anthropic").
-    pub endpoint_source: String,
+    /// How the numbers name their source (the model's `Source::Endpoint`, the word "endpoint";
+    /// a host's own word is `Source::Other`).
+    pub endpoint_source: Source,
 }
 
 impl Default for ClientConfig {
@@ -51,7 +51,7 @@ impl Default for ClientConfig {
         ClientConfig {
             user_agent: concat!("agent-usage/", env!("CARGO_PKG_VERSION")).to_string(),
             timeout: Duration::from_secs(20),
-            endpoint_source: "Anthropic".to_string(),
+            endpoint_source: Source::Endpoint,
         }
     }
 }
@@ -133,7 +133,7 @@ impl ClaudeClient {
                 let now = self.clock.now();
                 let body: Value =
                     serde_json::from_slice(&resp.body).map_err(|_| Failure::UnexpectedReply)?;
-                usage::from_api(&body, now, &self.config.endpoint_source)
+                usage::from_api(&body, now, self.config.endpoint_source.clone())
                     .ok_or(Failure::UnexpectedReply)
             }
             401 | 403 => Err(Failure::SignInRejected),
@@ -172,7 +172,11 @@ fn network(e: TransportError) -> Failure {
 /// `organization.name` in the profile reply, trimmed; `None` when absent or empty
 /// (cl_audit's `UsageReader.organizationName`).
 pub fn organization_name(reply: &Value) -> Option<String> {
-    let name = json::string(json::obj(json::obj(Some(reply))?.get("organization"))?.get("name"))?;
+    let name = reply
+        .get("organization")?
+        .as_object()?
+        .get("name")?
+        .as_str()?;
     let t = name.trim();
     (!t.is_empty()).then(|| t.to_string())
 }

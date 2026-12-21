@@ -9,7 +9,7 @@
 
 use crate::secret::Secret;
 use crate::sha256::sha8;
-use agent_usage_model::reader::SignInRead;
+use agent_usage_model::claude::reader::SignInRead;
 use agent_usage_model::time::Epoch;
 
 /// A sign-in the host found.

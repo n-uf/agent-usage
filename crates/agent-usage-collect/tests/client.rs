@@ -5,7 +5,7 @@ mod common;
 use agent_usage_collect::client::{ClaudeClient, ClientConfig, PROFILE_URL, USAGE_URL};
 use agent_usage_collect::transport::TransportError;
 use agent_usage_collect::Secret;
-use agent_usage_model::reader::Failure;
+use agent_usage_model::claude::reader::Failure;
 use common::{FakeClock, FakeTransport, NOW, PROFILE_BODY, USAGE_BODY};
 
 fn client(t: &FakeTransport) -> ClaudeClient {
@@ -24,7 +24,7 @@ fn a_200_with_numbers_is_a_usage_read_at_the_answers_time() {
     assert_eq!(u.five_hour, Some(41.0));
     assert_eq!(u.weekly, Some(12.5));
     assert_eq!(u.fetched_at, NOW);
-    assert_eq!(u.source, "Anthropic");
+    assert_eq!(u.source, agent_usage_model::Source::Endpoint);
     assert!(u.five_hour_resets.is_some());
 }
 

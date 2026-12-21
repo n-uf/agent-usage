@@ -61,7 +61,7 @@ fn it_asks_initialize_then_get_usage_and_reads_both_answers() {
     let u = got.usage.expect("numbers");
     assert_eq!(u.five_hour, Some(33.0));
     assert_eq!(u.weekly, Some(8.0));
-    assert_eq!(u.source, "Claude Code");
+    assert_eq!(u.source, agent_usage_model::Source::ClaudeCode);
     assert_eq!(u.fetched_at, NOW);
     let a = got.account.expect("account");
     assert_eq!(a.email.as_deref(), Some("ann@example.com"));

@@ -58,11 +58,11 @@ use crate::credentials::{Credentials, SignIn};
 use crate::file::Entry;
 use crate::lock::FileLock;
 use crate::secret::Secret;
-use agent_usage_model::identity;
-use agent_usage_model::model::Usage;
-use agent_usage_model::reader::{
+use agent_usage_model::claude::reader::{
     Action, Event, Failure, FetchState, ReaderMachine, Request, OFFLINE,
 };
+use agent_usage_model::identity;
+use agent_usage_model::Usage;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -465,11 +465,11 @@ impl Driver {
     /// would only take the reader backwards.
     fn own_reading_at(&self, seat: &SeatIds) -> Option<f64> {
         let m = &self.machine;
-        let account = m.numbers_account.as_deref()?;
-        let organization = m.numbers_organization.as_deref();
+        let account = m.numbers_account()?;
+        let organization = m.numbers_organization();
         (identity::same_account_id(Some(account), Some(&seat.account))
             && identity::same_organization(organization, seat.organization.as_deref()))
-        .then(|| m.usage.as_ref().map(|u| u.fetched_at))
+        .then(|| m.usage().map(|u| u.fetched_at))
         .flatten()
     }
 
@@ -557,8 +557,9 @@ impl Driver {
         let holds = |d: &Driver| d.creds.kept_sign_in_holds(&req.key);
         // wanted: asked again once the run gate is held (a run queued behind another can wait
         // long, and the reader may have stopped, moved folders or signed out meanwhile)
-        let wanted =
-            |d: &Driver| !d.machine.stopped && d.machine.generation == req.generation && holds(d);
+        let wanted = |d: &Driver| {
+            !d.machine.stopped() && d.machine.generation() == req.generation && holds(d)
+        };
         let nothing = || Failure::Network(CLAUDE_FAILURE.to_string());
         let asked = match (&self.cfg.cli, self.failure_from_cache) {
             (Some(cfg), false) if wanted(self) => {
@@ -606,14 +607,14 @@ impl Driver {
         let m = &self.machine;
         let seat = &held.seat;
         let now = self.now();
-        let owns = m.numbers_account.as_deref().is_some_and(|a| {
+        let owns = m.numbers_account().is_some_and(|a| {
             identity::same_account_id(Some(a), Some(&seat.account))
                 && identity::same_organization(
-                    m.numbers_organization.as_deref(),
+                    m.numbers_organization(),
                     seat.organization.as_deref(),
                 )
         });
-        let confirmed = owns && m.held.is_none() && !m.unconfirmed;
+        let confirmed = owns && m.held().is_none() && !m.unconfirmed();
         // what a failed read keeps: the newer of the entry that was there and our own numbers
         // for this seat
         let carried = || -> Option<Usage> {
@@ -622,33 +623,35 @@ impl Driver {
                 .as_ref()
                 .filter(|p| seat.is_in(p))
                 .and_then(Entry::usage);
-            let own = if owns { m.usage.clone() } else { None };
+            let own = if owns { m.usage().cloned() } else { None };
             [before, own]
                 .into_iter()
                 .flatten()
                 .max_by(|a, b| a.fetched_at.total_cmp(&b.fetched_at))
         };
-        let mut entry = match &m.state {
+        let mut entry = match m.state() {
             FetchState::Ok if confirmed => {
-                let u = fetched.or_else(|| m.usage.clone())?;
-                Entry::new(&held.key, "ok", Some(&u), now)
+                let u = fetched.or_else(|| m.usage().cloned())?;
+                Entry::new(&held.key, FetchState::Ok.word(), Some(&u), now)
             }
             FetchState::RateLimited => {
-                let mut e = Entry::new(&held.key, "rateLimited", carried().as_ref(), now);
-                e.record.next_try = Some(m.next_fetch).filter(|t| t.is_finite());
+                let mut e = Entry::new(
+                    &held.key,
+                    FetchState::RateLimited.word(),
+                    carried().as_ref(),
+                    now,
+                );
+                e.record.next_try = Some(m.next_fetch()).filter(|t| t.is_finite());
                 e
             }
-            FetchState::Failed(why) => Entry::new(
-                &held.key,
-                format!("failed(\"{why}\")"),
-                carried().as_ref(),
-                now,
-            ),
+            failed @ FetchState::Failed(_) => {
+                Entry::new(&held.key, failed.word(), carried().as_ref(), now)
+            }
             // a rejected, missing or unreadable sign-in, no plan, or numbers of unconfirmed
             // ownership: one process's own
             _ => return None,
         };
-        entry.record.plan = m.plan.clone();
+        entry.record.plan = m.plan().map(str::to_string);
         entry.record.numbers_account = Some(seat.account.clone());
         entry.record.numbers_organization = seat.organization.clone();
         Some(entry)
@@ -658,14 +661,54 @@ impl Driver {
 /// The state word a failure is shared under (`rateLimited`, `failed("HTTP 500")`, ...); `None`
 /// for a failure that is one process's own (a rejected sign-in, none to ask with) and is
 /// never shared.
+///
+/// The word is the model's ([`FetchState::word`], which escapes the reason as Swift does).
 pub fn state_of_failure(f: &Failure) -> Option<String> {
-    match f {
-        Failure::RateLimited => Some("rateLimited".to_string()),
-        Failure::Http(code) => Some(format!("failed(\"HTTP {code}\")")),
-        Failure::Network(why) => Some(format!("failed(\"{why}\")")),
-        Failure::UnexpectedReply => Some("failed(\"unexpected reply\")".to_string()),
-        _ => None,
+    let state = match f {
+        Failure::RateLimited => FetchState::RateLimited,
+        Failure::Http(code) => FetchState::Failed(format!("HTTP {code}")),
+        Failure::Network(why) => FetchState::Failed(why.clone()),
+        Failure::UnexpectedReply => FetchState::Failed("unexpected reply".to_string()),
+        _ => return None,
+    };
+    Some(state.word())
+}
+
+/// What [`FetchState::word`] wrote inside `failed("...")`, read back: the model escapes the
+/// reason (`\"`, `\\`, `\'`, `\n`, `\r`, `\t`, `\0`, `\u{XX}`) but has no reader for it yet.
+fn unescape(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next()? {
+            '"' => out.push('"'),
+            '\\' => out.push('\\'),
+            '\'' => out.push('\''),
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            '0' => out.push('\0'),
+            'u' => {
+                if chars.next()? != '{' {
+                    return None;
+                }
+                let mut hex = String::new();
+                loop {
+                    match chars.next()? {
+                        '}' => break,
+                        h => hex.push(h),
+                    }
+                }
+                out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
+            }
+            _ => return None,
+        }
     }
+    Some(out)
 }
 
 /// The failure a shared entry's state word stands for.
@@ -674,6 +717,8 @@ pub fn failure_of_state(word: &str) -> Option<Failure> {
         "rateLimited" => Some(Failure::RateLimited),
         _ => {
             let why = word.strip_prefix("failed(\"")?.strip_suffix("\")")?;
+            let why = unescape(why)?;
+            let why = why.as_str();
             Some(match why {
                 OFFLINE => Failure::Network(OFFLINE.to_string()),
                 "unexpected reply" => Failure::UnexpectedReply,
@@ -714,5 +759,28 @@ mod tests {
         );
         assert_eq!(failure_of_state("ok"), None);
         assert_eq!(failure_of_state("expired"), None);
+    }
+
+    #[test]
+    fn a_reason_with_quotes_and_controls_survives_the_model_words_escaping() {
+        for why in [
+            "it's \"bad\"",
+            "back\\slash",
+            "line\nbreak\ttab\r",
+            "esc\u{1b}[0m and nul\0",
+            "naïve — fine",
+        ] {
+            let word = state_of_failure(&Failure::Network(why.to_string())).unwrap();
+            assert_eq!(
+                word,
+                FetchState::Failed(why.to_string()).word(),
+                "the word is the model's"
+            );
+            assert_eq!(
+                failure_of_state(&word),
+                Some(Failure::Network(why.to_string())),
+                "{word}"
+            );
+        }
     }
 }

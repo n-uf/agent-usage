@@ -18,9 +18,10 @@ use crate::file::{self, Entry};
 use crate::locate;
 use crate::secret::Secret;
 use crate::transport::Transport;
+use agent_usage_model::claude::reader::{Failure, Timing, OFFLINE};
+use agent_usage_model::host;
 use agent_usage_model::identity;
-use agent_usage_model::model::{Credits, ScopedLimit, Usage};
-use agent_usage_model::reader::{Failure, Timing, OFFLINE};
+use agent_usage_model::{Source, Usage};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -111,37 +112,11 @@ fn epoch(v: Option<f64>) -> Value {
     opt(v.filter(|x| x.is_finite()))
 }
 
-fn scoped_value(l: &ScopedLimit) -> Value {
-    json!({ "name": l.name, "percent": epoch(l.percent), "resetsAt": epoch(l.resets_at) })
-}
-
-fn credits_value(c: &Credits) -> Value {
-    json!({
-        "enabled": c.enabled,
-        "used": opt(c.used.map(|d| d.to_f64())),
-        "cap": opt(c.cap.map(|d| d.to_f64())),
-        "usedDecimal": opt(c.used.map(|d| d.to_string())),
-        "capDecimal": opt(c.cap.map(|d| d.to_string())),
-        "currency": opt(c.currency.clone()),
-        "out": c.out,
-        "spentAt": epoch(c.spent_at),
-    })
-}
-
-/// A reading in the contract's `usage.parse` shape, plus when it was read and where it came
-/// from.
+/// A reading as the model writes it (`host::usage_to_json`: `fiveHour`, `fiveHourResets`,
+/// `weekly`, `weeklyResets`, `fetchedAt`, `source`, `scoped`, `credits` with exact decimals as
+/// text, `noFiveHour`): the one form a reading has, in a result, an event and a snapshot.
 pub fn usage_value(u: &Usage) -> Value {
-    json!({
-        "fiveHour": epoch(u.five_hour),
-        "fiveHourResetsAt": epoch(u.five_hour_resets),
-        "weekly": epoch(u.weekly),
-        "weeklyResetsAt": epoch(u.weekly_resets),
-        "noFiveHour": u.no_five_hour,
-        "scoped": u.scoped.iter().map(scoped_value).collect::<Vec<_>>(),
-        "credits": u.credits.as_ref().map_or(Value::Null, credits_value),
-        "fetchedAt": u.fetched_at,
-        "source": u.source,
-    })
+    host::usage_to_json(u)
 }
 
 /// How a read failed: `kind` is one of `signInRejected` (401/403), `busy` (429), `http`
@@ -201,7 +176,7 @@ pub fn default_transport() -> Result<Box<dyn Transport>, WireError> {
 /// The backoff after one more busy answer (cl_audit's `backoff`): doubled, from the floor to the
 /// cap. `previous` is the caller's backoff so far (`0` for none).
 pub fn next_backoff(previous: f64) -> f64 {
-    let t = Timing::new(0.0, "");
+    let t = Timing::new(0.0, Source::Endpoint);
     (previous * 2.0).max(t.backoff_floor).min(t.backoff_cap)
 }
 
@@ -209,7 +184,7 @@ pub fn next_backoff(previous: f64) -> f64 {
 ///
 /// ```json
 /// { "now": 1800000000,            // required: seconds since 1970, when the call is made
-///   "timeoutSecs": 20, "userAgent": "usage-dock/0.1", "source": "Anthropic",
+///   "timeoutSecs": 20, "userAgent": "usage-dock/0.1", "source": "endpoint",
 ///   "profile": false,             // also look up the account and plan (default false)
 ///   "backoffSecs": 0,             // the caller's busy backoff so far (0: none)
 ///   "cache": { "dir": "/path", "key": "acct/org", "account": "acct", "organization": "org",
@@ -266,7 +241,7 @@ pub fn claude_read_with(
         cfg.user_agent = ua.to_string();
     }
     if let Some(s) = text(m, "source")? {
-        cfg.endpoint_source = s.to_string();
+        cfg.endpoint_source = Source::from_word(s);
     }
     let want_profile = flag(m, "profile", false)?;
     let backoff = number(m, "backoffSecs")?.unwrap_or(0.0).clamp(0.0, 3600.0);
@@ -601,7 +576,7 @@ pub fn claude_ask(req: &Value) -> Result<Value, WireError> {
     cfg.timeout = seconds(m, "timeoutSecs", 30.0)?;
     cfg.grace = seconds(m, "graceSecs", 1.5)?;
     if let Some(s) = text(m, "source")? {
-        cfg.source = s.to_string();
+        cfg.source = Source::from_word(s);
     }
     match m.get("environment") {
         None | Some(Value::Null) => {}
