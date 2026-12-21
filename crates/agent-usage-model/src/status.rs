@@ -1,0 +1,401 @@
+//! Claude's own service status: what `https://status.claude.com/api/v2/summary.json` (a public
+//! Statuspage feed) says about the parts a reader cares about, and when a failed read may be
+//! explained by it.
+//!
+//! Port of cl_audit's `ClaudeStatus` (parsing and verdicts; the words it shows people are not
+//! ported, only whether a sentence exists) and the poll's backoff. No network: the feed's JSON
+//! and the time come in.
+
+use crate::json;
+use crate::time::{parse_iso, Epoch, DISTANT_PAST};
+use serde_json::Value;
+
+/// How well a part works. Ordered by how bad; `Unknown` means "not known".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Unknown,
+    Operational,
+    Maintenance,
+    Degraded,
+    PartialOutage,
+    MajorOutage,
+}
+
+impl Level {
+    /// The contract's word.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Unknown => "unknown",
+            Level::Operational => "operational",
+            Level::Maintenance => "maintenance",
+            Level::Degraded => "degraded",
+            Level::PartialOutage => "partialOutage",
+            Level::MajorOutage => "majorOutage",
+        }
+    }
+
+    /// The part is not working as it should (planned maintenance is not a fault).
+    pub fn is_problem(self) -> bool {
+        matches!(
+            self,
+            Level::Degraded | Level::PartialOutage | Level::MajorOutage
+        )
+    }
+
+    fn rank(self) -> u8 {
+        match self {
+            Level::Unknown => 0,
+            Level::Operational => 1,
+            Level::Maintenance => 2,
+            Level::Degraded => 3,
+            Level::PartialOutage => 4,
+            Level::MajorOutage => 5,
+        }
+    }
+}
+
+/// The active incident: its name as the status page words it, its status and when it started.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Incident {
+    pub name: String,
+    pub status: String,
+    pub started_at: Option<Epoch>,
+}
+
+/// What the status feed says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClaudeStatus {
+    /// The page's overall indicator.
+    pub overall: Level,
+    /// The page's own sentence for it, cleaned to one line.
+    pub overall_text: Option<String>,
+    pub claude_code: Level,
+    pub claude_ai: Level,
+    /// The API that serves usage (api.anthropic.com).
+    pub api: Level,
+    pub incident: Option<Incident>,
+    /// When the feed was fetched.
+    pub fetched_at: Epoch,
+}
+
+/// The most a summary may be, in bytes.
+pub const MAX_BYTES: usize = 2_000_000;
+/// Older than this (seconds), nothing says what the service is doing now.
+pub const STALE_AFTER: f64 = 30.0 * 60.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    ClaudeCode,
+    ClaudeAi,
+    Api,
+}
+
+/// Which of the three a component's name is, or none (platform.claude.com, Claude for
+/// Government...). By the name's words, so a changed suffix or case still matches.
+fn part(name: &str) -> Option<Part> {
+    let n = name.trim_matches(|c| c == ' ' || c == '\t').to_lowercase();
+    if n.starts_with("claude code") {
+        return Some(Part::ClaudeCode);
+    }
+    if n == "claude.ai" || n.starts_with("claude.ai ") || n.starts_with("claude.ai(") {
+        return Some(Part::ClaudeAi);
+    }
+    if n.contains("api.anthropic.com")
+        || n == "claude api"
+        || n.starts_with("claude api ")
+        || n.starts_with("claude api(")
+        || n == "api"
+    {
+        return Some(Part::Api);
+    }
+    None
+}
+
+fn component_level(s: Option<&str>) -> Level {
+    match s.map(str::to_lowercase).as_deref() {
+        Some("operational") => Level::Operational,
+        Some("degraded_performance") => Level::Degraded,
+        Some("partial_outage") => Level::PartialOutage,
+        Some("major_outage") => Level::MajorOutage,
+        Some("under_maintenance") => Level::Maintenance,
+        _ => Level::Unknown,
+    }
+}
+
+fn worst(levels: &[Level]) -> Level {
+    levels
+        .iter()
+        .copied()
+        .fold(None, |best: Option<Level>, l| match best {
+            Some(b) if b.rank() >= l.rank() => Some(b),
+            _ => Some(l),
+        })
+        .unwrap_or(Level::Unknown)
+}
+
+/// Text from outside, made safe to draw on one line: control characters and runs of spaces
+/// become one space, cut at `limit` characters; `None` when nothing is left.
+pub fn clean_line(s: &str, limit: usize) -> Option<String> {
+    let one: String = s
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{85}') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let words = one
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if words.is_empty() {
+        None
+    } else {
+        Some(words.chars().take(limit).collect())
+    }
+}
+
+impl ClaudeStatus {
+    /// The summary feed as a status fetched at `now`. `None` when it is not a summary at all (no
+    /// `status` object). Anything inside that is missing or odd is `Unknown`, so a renamed
+    /// component or a new field never makes a false outage.
+    pub fn parse(feed: &Value, now: Epoch) -> Option<ClaudeStatus> {
+        let root = feed.as_object()?;
+        let status = json::obj(root.get("status"))?;
+        let overall = match json::string(status.get("indicator"))
+            .map(str::to_lowercase)
+            .as_deref()
+        {
+            Some("none") => Level::Operational,
+            Some("minor") => Level::Degraded,
+            Some("major") => Level::PartialOutage,
+            Some("critical") => Level::MajorOutage,
+            Some("maintenance") => Level::Maintenance,
+            _ => Level::Unknown,
+        };
+        let (mut code, mut ai, mut api) = (Vec::new(), Vec::new(), Vec::new());
+        for c in json::objects(root.get("components")).unwrap_or_default() {
+            if c.get("group") == Some(&Value::Bool(true)) {
+                continue;
+            }
+            let Some(name) = json::string(c.get("name")) else {
+                continue;
+            };
+            let level = component_level(json::string(c.get("status")));
+            match part(name) {
+                Some(Part::ClaudeCode) => code.push(level),
+                Some(Part::ClaudeAi) => ai.push(level),
+                Some(Part::Api) => api.push(level),
+                None => {}
+            }
+        }
+        let (claude_code, claude_ai, api) = (worst(&code), worst(&ai), worst(&api));
+        let problem: Vec<Part> = [
+            (Part::ClaudeCode, claude_code),
+            (Part::ClaudeAi, claude_ai),
+            (Part::Api, api),
+        ]
+        .iter()
+        .filter(|(_, l)| l.is_problem())
+        .map(|(p, _)| *p)
+        .collect();
+        Some(ClaudeStatus {
+            overall,
+            overall_text: json::string(status.get("description")).and_then(|d| clean_line(d, 80)),
+            claude_code,
+            claude_ai,
+            api,
+            incident: active_incident(
+                &json::objects(root.get("incidents")).unwrap_or_default(),
+                &problem,
+            ),
+            fetched_at: now,
+        })
+    }
+
+    /// Older than 30 minutes at `now`: no screen takes it for what is true now.
+    pub fn is_stale(&self, now: Epoch) -> bool {
+        now - self.fetched_at > STALE_AFTER
+    }
+
+    /// Claude Code, claude.ai or the API is not working as it should (the page's overall
+    /// indicator is not used: it also covers the Console, the cloud platforms and Government).
+    pub fn has_problem(&self) -> bool {
+        [self.claude_code, self.claude_ai, self.api]
+            .iter()
+            .any(|l| l.is_problem())
+    }
+
+    /// One of the three is in a major outage.
+    pub fn is_outage(&self) -> bool {
+        [self.claude_code, self.claude_ai, self.api].contains(&Level::MajorOutage)
+    }
+
+    /// What is wrong, short: the incident's name, else which part and how. `None` while all
+    /// three are fine or not known, or when the state is stale.
+    pub fn readers_problem(&self, now: Epoch) -> Option<String> {
+        (!self.is_stale(now) && self.has_problem()).then(|| self.problem_title())
+    }
+
+    fn problem_title(&self) -> String {
+        if let Some(i) = &self.incident {
+            return i.name.clone();
+        }
+        let parts = [
+            (self.claude_code, "Claude Code"),
+            (self.claude_ai, "claude.ai"),
+            (self.api, "The Claude API"),
+        ];
+        let worst = parts.iter().filter(|(l, _)| l.is_problem()).fold(
+            None,
+            |best: Option<&(Level, &str)>, p| match best {
+                Some(b) if b.0.rank() >= p.0.rank() => Some(b),
+                _ => Some(p),
+            },
+        );
+        let tail = match worst.map(|w| w.0) {
+            Some(Level::Degraded) => " is slower than usual",
+            Some(Level::MajorOutage) => " is unavailable",
+            _ => " is having problems",
+        };
+        format!("{}{tail}", worst.map_or("Claude", |w| w.1))
+    }
+
+    /// "Claude reports a problem: <title>" (an outage for a major one): the reason a failed
+    /// usage read gets; `None` when there is none.
+    pub fn failure_reason(&self, now: Epoch) -> Option<String> {
+        let words = if self.is_outage() {
+            "Claude reports an outage"
+        } else {
+            "Claude reports a problem"
+        };
+        self.readers_problem(now).map(|p| format!("{words}: {p}"))
+    }
+}
+
+/// The incident to name: among the unresolved ones, only one that touches a part that has a
+/// problem now, the worse impact first, then the newest. `None` when none does.
+fn active_incident(list: &[&json::Obj], problem: &[Part]) -> Option<Incident> {
+    struct Candidate {
+        incident: Incident,
+        impact: u8,
+        started: Epoch,
+    }
+    let mut best: Vec<Candidate> = Vec::new();
+    for i in list {
+        let status = json::string(i.get("status"))
+            .map(str::to_lowercase)
+            .unwrap_or_default();
+        if ["resolved", "postmortem", "completed"].contains(&status.as_str()) {
+            continue;
+        }
+        let Some(name) = json::string(i.get("name")).and_then(|n| clean_line(n, 120)) else {
+            continue;
+        };
+        let touches = json::objects(i.get("components")).is_some_and(|cs| {
+            cs.iter()
+                .filter_map(|c| json::string(c.get("name")))
+                .any(|n| part(n).is_some_and(|p| problem.contains(&p)))
+        });
+        // (a components array holding anything but objects reads as none, as in cl_audit)
+        if !touches {
+            continue;
+        }
+        let started = json::string(i.get("started_at"))
+            .and_then(parse_iso)
+            .or_else(|| json::string(i.get("created_at")).and_then(parse_iso));
+        let impact = match json::string(i.get("impact"))
+            .map(str::to_lowercase)
+            .as_deref()
+        {
+            Some("minor") => 1,
+            Some("major") => 2,
+            Some("critical") => 3,
+            _ => 0,
+        };
+        best.push(Candidate {
+            incident: Incident {
+                name,
+                status: if status.is_empty() {
+                    "investigating".into()
+                } else {
+                    status
+                },
+                started_at: started,
+            },
+            impact,
+            started: started.unwrap_or(DISTANT_PAST),
+        });
+    }
+    let mut chosen: Option<Candidate> = None;
+    for c in best {
+        let replace = match &chosen {
+            None => true,
+            Some(b) => (b.impact, b.started) < (c.impact, c.started),
+        };
+        if replace {
+            chosen = Some(c);
+        }
+    }
+    chosen.map(|c| c.incident)
+}
+
+/// The wait (seconds) before the next poll of the status feed after `failures` in a row: 5
+/// minutes while it works, a minute after the first failure (the Mac may only be waking, with
+/// no network yet), then 10 and 20 minutes, then 30.
+pub fn poll_backoff(failures: i64) -> f64 {
+    match failures {
+        i64::MIN..=0 => 300.0,
+        1 => 60.0,
+        2 => 600.0,
+        3 => 1200.0,
+        _ => 1800.0,
+    }
+}
+
+/// A read that failed on the service's side, the only kind Claude's status may explain: busy
+/// (429), an HTTP 5xx or a reply that was not usage. Never the Mac's own failures (no
+/// connection, a timeout, a captive portal, the sign-in to ask with gone) or a 4xx or a
+/// sign-in state. `state` is the record's `state` word.
+pub fn service_side(state: &str) -> bool {
+    if state == "rateLimited" || state == "failed(\"unexpected reply\")" {
+        return true;
+    }
+    let (head, tail) = ("failed(\"HTTP ", "\")");
+    let Some(code) = state.strip_prefix(head).and_then(|s| s.strip_suffix(tail)) else {
+        return false;
+    };
+    code.chars().count() == 3 && code.starts_with('5') && code.parse::<i64>().is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_side_words() {
+        assert!(service_side("rateLimited"));
+        assert!(service_side("failed(\"HTTP 503\")"));
+        assert!(!service_side("failed(\"HTTP 404\")"));
+        assert!(!service_side("failed(\"offline\")"));
+        assert!(!service_side("expired"));
+    }
+
+    #[test]
+    fn backoff() {
+        assert_eq!(poll_backoff(1), 60.0);
+        assert_eq!(poll_backoff(9), 1800.0);
+    }
+
+    #[test]
+    fn one_line() {
+        assert_eq!(
+            clean_line("Errors  on\nClaude   Code", 120).as_deref(),
+            Some("Errors on Claude Code")
+        );
+        assert_eq!(clean_line("  \n ", 10), None);
+    }
+}

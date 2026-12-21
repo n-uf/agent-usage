@@ -12,5 +12,6 @@ pub mod limits;
 pub mod model;
 pub mod pace;
 pub mod plan;
+pub mod status;
 pub mod time;
 pub mod usage;
