@@ -245,6 +245,17 @@ pub fn claude_read(
     creds: &dyn Credentials,
     transport: Option<Box<dyn Transport>>,
 ) -> Result<Value, WireError> {
+    claude_read_with(req, creds, transport.map_or_else(default_transport, Ok))
+}
+
+/// [`claude_read`] with the transport's availability decided by the caller: `Err` is returned
+/// as the call's error, **after** the request has been checked (a bad request is `badInput`
+/// whatever the transport) and before any credential is read.
+pub fn claude_read_with(
+    req: &Value,
+    creds: &dyn Credentials,
+    transport: Result<Box<dyn Transport>, WireError>,
+) -> Result<Value, WireError> {
     let m = object(req)?;
     let started = required_number(m, "now")?;
     let mut cfg = ClientConfig {
@@ -286,10 +297,7 @@ pub fn claude_read(
         }),
         None => None,
     };
-    let transport = match transport {
-        Some(t) => t,
-        None => default_transport()?,
-    };
+    let transport = transport?;
     let clock = Arc::new(ElapsedClock::starting_at(started));
     let client = ClaudeClient::new(transport, cfg).with_clock(clock.clone());
 

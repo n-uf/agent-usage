@@ -1,5 +1,6 @@
 /* Smoke test of libagent_usage.a from C: version, one contract case, the credential
- * callback, and the error object for a bad call. No network: the callback says "denied". */
+ * callback, the host's transport callback (canned replies, no network), and the error object
+ * for a bad call. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,11 +17,40 @@ static int failures = 0;
         }                                                                        \
     } while (0)
 
-static int asked = 0;
+/* ---- the host: credentials and a canned transport ---- */
+
+typedef struct {
+    int asked;      /* credential requests */
+    int requests;   /* http requests */
+    int bearer_ok;  /* the token came in `bearer`, and only there */
+    int headers_ok; /* no header holds the token */
+    int status;     /* what the canned transport answers; 0: a lost connection */
+} Host;
+
+static void token(void *ctx, AuCredentialSink *sink) {
+    ((Host *)ctx)->asked++;
+    au_credential_provide(sink, 0, "sk-sample-token-not-real", NULL, NAN, NULL);
+}
 
 static void denied(void *ctx, AuCredentialSink *sink) {
-    asked += *(int *)ctx;
+    ((Host *)ctx)->asked++;
     au_credential_provide(sink, 2, NULL, NULL, NAN, NULL);
+}
+
+static void http(void *ctx, const AuHttpRequest *req, AuHttpSink *sink) {
+    Host *h = (Host *)ctx;
+    h->requests++;
+    h->bearer_ok = req->bearer && strcmp(req->bearer, "sk-sample-token-not-real") == 0;
+    h->headers_ok = 1;
+    for (const char *const *p = req->headers; *p; p++)
+        if (strstr(*p, "sk-sample")) h->headers_ok = 0;
+    if (h->status == 0) {
+        au_http_fail(sink, 0, NULL);
+        return;
+    }
+    static const char body[] =
+        "{\"five_hour\": {\"utilization\": 41, \"resets_at\": \"2027-01-15T10:00:00Z\"}}";
+    au_http_respond(sink, h->status, (const uint8_t *)body, sizeof body - 1);
 }
 
 int main(void) {
@@ -42,16 +72,52 @@ int main(void) {
     CHECK(r && strstr(r, "\"kind\":\"badInput\"") != NULL, "NULL op is an error object");
     au_free(r);
 
-    int one = 1;
-    r = au_claude_read("{\"now\": 1800000000}", denied, &one);
+    /* a denied credential is an outcome, and no request is made */
+    Host h = {0};
+    AuHost host = {sizeof(AuHost), &h, denied, http};
+    r = au_claude_read("{\"now\": 1800000000}", &host);
     CHECK(r && strstr(r, "\"outcome\":\"denied\"") != NULL, "denied credential is an outcome");
-    CHECK(asked == 1, "the credential callback was called once");
+    CHECK(h.asked == 1 && h.requests == 0, "one credential request, no http request");
     printf("claude_read (denied) -> %s\n", r);
     au_free(r);
 
-    r = au_claude_read("{}", denied, &one);
+    /* a read through the host's transport */
+    memset(&h, 0, sizeof h);
+    h.status = 200;
+    host.credential = token;
+    r = au_claude_read("{\"now\": 1800000000}", &host);
+    CHECK(r && strstr(r, "\"outcome\":\"ok\"") != NULL, "a read through the host's http is ok");
+    CHECK(r && strstr(r, "\"fiveHour\":41") != NULL, "the numbers came through");
+    CHECK(r && strstr(r, "sk-sample") == NULL, "the token is in no result");
+    CHECK(h.requests == 1 && h.bearer_ok && h.headers_ok, "the token came in `bearer` only");
+    printf("claude_read (ok) -> %s\n", r);
+    au_free(r);
+
+    /* the transport's failures are the read's failures */
+    h.status = 0;
+    r = au_claude_read("{\"now\": 1800000000}", &host);
+    CHECK(r && strstr(r, "\"outcome\":\"offline\"") != NULL, "au_http_fail(0) is offline");
+    au_free(r);
+    h.status = 429;
+    r = au_claude_read("{\"now\": 1800000000}", &host);
+    CHECK(r && strstr(r, "\"outcome\":\"busy\"") != NULL, "a 429 is busy");
+    CHECK(r && strstr(r, "\"backoffSecs\":120") != NULL, "and carries the backoff");
+    au_free(r);
+
+    /* no transport of the host's: the macOS library has none of its own */
+    host.http = NULL;
+    r = au_claude_read("{\"now\": 1800000000}", &host);
+    CHECK(r && strstr(r, "\"kind\":\"noTransport\"") != NULL, "no http callback is noTransport");
+    au_free(r);
+    r = au_claude_read("{\"now\": 1800000000}", NULL);
+    CHECK(r && strstr(r, "\"kind\":\"noTransport\"") != NULL, "a NULL host is noTransport");
+    au_free(r);
+
+    host.http = http;
+    int before = h.asked;
+    r = au_claude_read("{}", &host);
     CHECK(r && strstr(r, "\"kind\":\"badInput\"") != NULL, "a read without now is refused");
-    CHECK(asked == 1, "no credential is read for a bad request");
+    CHECK(h.asked == before, "no credential is read for a bad request");
     au_free(r);
 
     au_free(NULL);

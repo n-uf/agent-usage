@@ -10,7 +10,8 @@
  *    JSON object and NEVER NULL. Release it with au_free(). A call that cannot be made
  *    (a NULL or non-UTF-8 argument, a request that is not what the call takes, a panic
  *    caught inside) returns {"error": "<words>", "kind": "<kind>"} instead of a result,
- *    kind being one of "badInput", "unknownOp", "noTransport", "internal".
+ *    kind being one of "badInput", "unknownOp", "noTransport", "internal". "noTransport":
+ *    no host->http was given and this library has no transport of its own.
  *  - au_version() returns a static string: never NULL, never freed.
  *  - Time is an argument ("now", seconds since 1970): nothing here reads a clock.
  *  - The library never reads a credential. The host answers the credential callback with
@@ -25,6 +26,7 @@
 #ifndef AGENT_USAGE_H
 #define AGENT_USAGE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -70,24 +72,90 @@ typedef void (*AuCredentialCb)(void *ctx, AuCredentialSink *sink);
 void au_credential_provide(AuCredentialSink *sink, int32_t status, const char *token,
                            const char *key, double expires_at, const char *plan);
 
+/* ---- the host's network ------------------------------------------------------------ */
+
+/* Opaque: where the host puts the answer to an HTTP request. Valid only inside the AuHttpCb
+ * it was given to. */
+typedef struct AuHttpSink AuHttpSink;
+
+/* One GET, as the library asks the host to make it. Every pointer is valid only for the
+ * duration of the callback. */
+typedef struct {
+    uint32_t size;               /* sizeof(AuHttpRequest) of this header */
+    const char *url;             /* always https */
+    const char *const *headers;  /* name, value, name, value, ..., NULL. No secret in them. */
+    const char *bearer;          /* send as "Authorization: Bearer <bearer>". Valid only during
+                                    the callback: never log it, never keep it (the library
+                                    overwrites its copy when the callback returns). NULL: none. */
+    double timeout_secs;         /* the request's whole time limit */
+    size_t max_body;             /* a longer reply body is cut: do not read more */
+} AuHttpRequest;
+
+/*
+ * The host's HTTP. Make the request in `req` with the host's own network stack (so system
+ * proxies, PAC files and the user's own certificate authorities apply) and answer it with
+ * au_http_respond() or au_http_fail() on `sink` BEFORE THE CALLBACK RETURNS. It is called on
+ * the thread that called au_claude_read(): block it until the reply is in (a semaphore is
+ * fine), and never call au_claude_read() on the host's main thread. Follow redirects only to
+ * https on the same host (the token goes nowhere else); give any other redirect as it is.
+ */
+typedef void (*AuHttpCb)(void *ctx, const AuHttpRequest *req, AuHttpSink *sink);
+
+/* The reply: `status` 100..599, `body` of `len` bytes (copied, cut at max_body). A second
+ * answer to the same sink is ignored. */
+void au_http_respond(AuHttpSink *sink, int32_t status, const uint8_t *body, size_t len);
+
+/*
+ * No reply. `kind`: 0 no connection (no network, a lost connection, data not allowed),
+ * 1 timed out, 2 anything else. `words` (or NULL): a few words saying why, never the URL, a
+ * header or the token (64 characters are kept). A second answer to the same sink is ignored.
+ */
+void au_http_fail(AuHttpSink *sink, int32_t kind, const char *words);
+
+/*
+ * The host's side of a call. Set `size` to sizeof(AuHost) of the header you built with: a
+ * field past what the library's own header has is ignored, and one an older header lacked
+ * reads as NULL. Zero the struct first, then fill it in.
+ */
+typedef struct {
+    uint32_t size;
+    void *ctx;                   /* handed to both callbacks */
+    AuCredentialCb credential;   /* where tokens come from; NULL: no sign-in */
+    AuHttpCb http;               /* the transport; NULL: the library's own if it was built with
+                                    one (the macOS library is not), else "noTransport" */
+} AuHost;
+
 /* ---- the collector ---------------------------------------------------------------- */
 
 /*
- * One direct read of a profile's usage (and, by default, its account and plan) from
- * Anthropic's endpoints, with the token from `cb`.
+ * One direct read of a profile's usage from Anthropic's endpoints, with the token from
+ * host->credential and the network from host->http. `host` may be NULL (no sign-in, the
+ * library's own transport if any).
  *
- * Request (JSON): { "now": 1800000000,             required
+ * Request (JSON): { "now": 1800000000,             required: when the call is made; its own
+ *                                                  time moves on from it
  *                   "timeoutSecs": 20, "userAgent": "usage-dock/0.1", "source": "Anthropic",
- *                   "profile": true,
- *                   "cache": { "dir": "/path", "key": "acct/org", "maxAge": 60,
- *                              "attemptGap": 5, "lockWaitSecs": 30, "force": false } }
+ *                   "profile": false,              also look up the account and plan (not
+ *                                                  after offline or a rejected sign-in)
+ *                   "backoffSecs": 0,              your busy backoff so far
+ *                   "cache": { "dir": "/path", "key": "acct/org",
+ *                              "account": "acct", "organization": "org",
+ *                              "maxAge": 60, "attemptGap": 5, "lockWaitSecs": 30,
+ *                              "force": false } }
  * Result (JSON):  { "outcome": "ok" | "noSignIn" | "denied" | "unreadable" |
- *                   "signInRejected" | "busy" | "http" | "offline" | "network" |
- *                   "unexpectedReply",
+ *                   "busyElsewhere" | "signInRejected" | "busy" | "http" | "offline" |
+ *                   "network" | "unexpectedReply",
  *                   "now", "signInKey", "usage", "failure", "profile", "fromCache",
- *                   "cacheProblem" }   absent parts are null.
+ *                   "cacheProblem", "nextTry", "backoffSecs" }   absent parts are null.
+ *
+ * With a cache, the entry is looked at BEFORE the credential is read (a fresh entry costs the
+ * host no keychain access), `key` must name the seat the credential belongs to (a profile
+ * that switches account must switch its key) and `account`/`organization`, when given, must
+ * match the entry's. The cache folder is the cache's alone: give it a folder of its own.
+ * "busyElsewhere": another process is reading that seat; nothing was fetched. "nextTry" and
+ * "backoffSecs": after "busy", when to ask again and the backoff to pass next time.
  */
-char *au_claude_read(const char *request_json, AuCredentialCb cb, void *ctx);
+char *au_claude_read(const char *request_json, const AuHost *host);
 
 /*
  * The fallback: one short ask of the installed `claude` (initialize and get_usage over
