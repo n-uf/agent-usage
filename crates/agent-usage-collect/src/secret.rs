@@ -42,11 +42,19 @@ impl PartialEq for Secret {
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        let mut bytes = std::mem::take(&mut self.0).into_bytes();
-        bytes.iter_mut().for_each(|b| *b = 0);
-        // keeps the compiler from dropping the overwrite as dead
-        black_box(&bytes);
+        wipe(&mut self.0);
     }
+}
+
+/// Overwrites the text's bytes with zeros and empties it (the buffer is rewritten in place,
+/// so no `unsafe` is needed: the text is cleared and refilled with NULs to its old length).
+pub fn wipe(s: &mut String) {
+    let n = s.len();
+    s.clear();
+    s.extend(std::iter::repeat('\0').take(n));
+    // keeps the compiler from dropping the overwrite as dead
+    black_box(&*s);
+    s.clear();
 }
 
 #[cfg(test)]
