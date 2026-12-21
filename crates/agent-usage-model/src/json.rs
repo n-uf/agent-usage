@@ -60,11 +60,6 @@ pub fn opt<T: Into<Value>>(v: Option<T>) -> Value {
     v.map_or(Value::Null, Into::into)
 }
 
-/// A number for the result (`null` when it is not finite).
-pub fn number(x: f64) -> Value {
-    Value::from(x)
-}
-
 /// An epoch time for the result, `null` when none (or not finite).
 pub fn epoch(t: Option<f64>) -> Value {
     match t {
@@ -73,9 +68,20 @@ pub fn epoch(t: Option<f64>) -> Value {
     }
 }
 
-/// An object member by key.
-pub fn get<'a>(m: &'a Obj, key: &str) -> Option<&'a Value> {
-    m.get(key)
+/// Swift's `CharacterSet.whitespaces`: a tab and the Unicode space separators (a no-break space
+/// too), but no line break.
+fn is_blank(c: char) -> bool {
+    c == '\t'
+        || (c.is_whitespace()
+            && !matches!(
+                c,
+                '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            ))
+}
+
+/// `s` without blanks (see [`is_blank`]) at either end.
+pub fn trim_blanks(s: &str) -> &str {
+    s.trim_matches(is_blank)
 }
 
 // -- strict reading (a status file's keys): present with the wrong type is an error -----------

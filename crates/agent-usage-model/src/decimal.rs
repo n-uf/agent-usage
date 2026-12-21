@@ -52,8 +52,15 @@ impl Decimal {
         })
     }
 
-    /// A JSON number exactly as written (an integer keeps all its digits; a fraction is read
-    /// from its shortest decimal text, so `4.2` is `4.2`, not `4.2000000000000002`).
+    /// A JSON number as written, for an integer (it keeps all its digits). A fraction has
+    /// already passed through an `f64` by the time `serde_json` hands it over (this crate does
+    /// not enable `serde_json`'s `arbitrary_precision`, which would change `Number` for every
+    /// user of the dependency), so it is read from the shortest decimal text that reads back as
+    /// that `f64`: `4.2` is `4.2`, not `4.2000000000000002`, but a fraction with more than 15
+    /// or 17 significant digits is not kept exactly. Amounts of the usage replies are integers
+    /// of minor units, so this only touches `used_credits` and `monthly_limit` with a
+    /// fraction, which Anthropic does not send. Hosts that hold exact text should use
+    /// [`Decimal::parse`].
     pub fn from_json(n: &Number) -> Option<Decimal> {
         if let Some(i) = n.as_i64() {
             return Some(Decimal {
@@ -121,32 +128,114 @@ impl Decimal {
         Some((up(self)?, up(other)?))
     }
 
-    fn aligned(self, other: Decimal) -> Option<(i128, i128)> {
-        self.aligned_at(other, self.scale.max(other.scale))
+    /// The digits as text: the sign, the whole part without leading zeros (`""` for none) and
+    /// the fraction without trailing zeros. Two equal values give the same triple whatever
+    /// their scales, so it never overflows.
+    fn parts(self) -> (bool, String, String) {
+        let digits = self.mantissa.unsigned_abs().to_string();
+        let scale = self.scale as usize;
+        let padded = if digits.len() <= scale {
+            format!("{}{digits}", "0".repeat(scale + 1 - digits.len()))
+        } else {
+            digits
+        };
+        let (whole, frac) = padded.split_at(padded.len() - scale);
+        let whole = whole.trim_start_matches('0').to_string();
+        let frac = frac.trim_end_matches('0').to_string();
+        let zero = whole.is_empty() && frac.is_empty();
+        (self.mantissa < 0 && !zero, whole, frac)
     }
 
     /// `self > other + 0.001`: how the agent notices that spending went up.
     pub fn exceeds_by_more_than_a_milli(self, other: Decimal) -> bool {
         let scale = self.scale.max(other.scale).max(3);
-        let Some((a, b)) = self.aligned_at(other, scale) else {
-            return false;
-        };
-        let Some(milli) = 10i128.checked_pow(scale - 3) else {
-            return false;
-        };
-        b.checked_add(milli).is_some_and(|limit| a > limit)
+        if let (Some((a, b)), Some(milli)) =
+            (self.aligned_at(other, scale), 10i128.checked_pow(scale - 3))
+        {
+            if let Some(limit) = b.checked_add(milli) {
+                return a > limit;
+            }
+        }
+        // the amounts are too big to put side by side: past the milli only if past `other`
+        // (a milli is below what a value of that size can tell apart)
+        self > other
     }
 }
 
 impl PartialEq for Decimal {
     fn eq(&self, other: &Self) -> bool {
-        self.partial_cmp(other) == Some(Ordering::Equal)
+        self.cmp(other) == Ordering::Equal
     }
 }
 
+impl Eq for Decimal {}
+
 impl PartialOrd for Decimal {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        self.aligned(*other).map(|(a, b)| a.cmp(&b))
+        Some(self.cmp(other))
+    }
+}
+
+/// Compared by value at any scale: `1.5` equals `1.50`, `-0` equals `0`, and no pair of
+/// amounts is left unordered, however many places either has.
+impl Ord for Decimal {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // the usual case, in integers
+        if let Some((a, b)) = self.aligned_at(*other, self.scale.max(other.scale)) {
+            return a.cmp(&b);
+        }
+        let (neg_a, whole_a, frac_a) = self.parts();
+        let (neg_b, whole_b, frac_b) = other.parts();
+        let magnitude = |wa: &str, fa: &str, wb: &str, fb: &str| {
+            wa.len()
+                .cmp(&wb.len())
+                .then_with(|| wa.cmp(wb))
+                .then_with(|| fa.cmp(fb))
+        };
+        match (neg_a, neg_b) {
+            (false, true) => Ordering::Greater,
+            (true, false) => Ordering::Less,
+            (false, false) => magnitude(&whole_a, &frac_a, &whole_b, &frac_b),
+            (true, true) => magnitude(&whole_b, &frac_b, &whole_a, &frac_a),
+        }
+    }
+}
+
+/// In JSON a decimal is its exact text (`"4.20"`): a number would pass through a float.
+impl serde::Serialize for Decimal {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+/// Reads the exact text (`"4.20"`); a JSON integer is read as a whole number, any other number
+/// is refused (it would have been through a float).
+impl<'de> serde::Deserialize<'de> for Decimal {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Decimal, D::Error> {
+        use serde::de::{Error, Visitor};
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Decimal;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a decimal as text, like \"4.20\"")
+            }
+            fn visit_str<E: Error>(self, s: &str) -> Result<Decimal, E> {
+                Decimal::parse(s).ok_or_else(|| E::custom(format!("not a decimal amount: {s:?}")))
+            }
+            fn visit_i64<E: Error>(self, i: i64) -> Result<Decimal, E> {
+                Ok(Decimal {
+                    mantissa: i128::from(i),
+                    scale: 0,
+                })
+            }
+            fn visit_u64<E: Error>(self, i: u64) -> Result<Decimal, E> {
+                Ok(Decimal {
+                    mantissa: i128::from(i),
+                    scale: 0,
+                })
+            }
+        }
+        d.deserialize_any(V)
     }
 }
 
@@ -213,5 +302,31 @@ mod tests {
             .unwrap()
             .exceeds_by_more_than_a_milli(b));
         assert!(!a.exceeds_by_more_than_a_milli(b));
+    }
+
+    #[test]
+    fn equality_and_order_survive_scale_overflow() {
+        // 10^38 does not fit an i128 once the other side has 30 places
+        let big = Decimal::new(i128::MAX / 3, 0).unwrap();
+        let tiny = Decimal::new(1, 30).unwrap();
+        assert!(big > tiny);
+        assert!(tiny < big);
+        assert_ne!(big, tiny);
+        // the same value at two scales that cannot be aligned in an i128
+        let a = Decimal::new(10_i128.pow(37), 30).unwrap(); // 10^7
+        let b = Decimal::new(10_000_000, 0).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.cmp(&b), Ordering::Equal);
+        let neg_big = Decimal::new(-(i128::MAX / 3), 0).unwrap();
+        assert!(neg_big < tiny && neg_big < big);
+        assert!(neg_big < Decimal::new(-1, 30).unwrap());
+        // zero is zero whatever its sign and scale
+        assert_eq!(Decimal::new(0, 30).unwrap(), Decimal::new(0, 0).unwrap());
+        assert_eq!(Decimal::new(-0, 5).unwrap(), Decimal::new(0, 0).unwrap());
+        // a fraction against the next digit
+        assert!(Decimal::parse("0.5").unwrap() > Decimal::parse("0.49").unwrap());
+        assert!(Decimal::new(i128::MAX / 3, 0)
+            .unwrap()
+            .exceeds_by_more_than_a_milli(tiny));
     }
 }

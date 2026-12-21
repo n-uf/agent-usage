@@ -79,6 +79,7 @@ pub struct Split {
 
 /// How old the numbers are, by the caller's thresholds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Age {
     Fresh,
     LastKnown,
@@ -276,6 +277,7 @@ pub fn of(o: &Owner, signed_in: bool, read_at: Option<Epoch>, now: Epoch, ages: 
 
 /// How old numbers are, for drawing them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Tier {
     /// They act (a full limit is full).
     Fresh,

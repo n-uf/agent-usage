@@ -4,7 +4,7 @@
 //! (a seat is counted once however many profiles share it).
 
 use crate::model::Seat;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// An account and organisation as one source knows them. Two identities are the same account
 /// by their ids when both have one, else by address and organisation.
@@ -20,6 +20,7 @@ pub struct AccountIdentity {
 
 /// How two accounts compare.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SeatMatch {
     /// The same account in the same organisation (or none named on either side).
     Seat,
@@ -58,7 +59,9 @@ pub fn same_organization(a: Option<&str>, b: Option<&str>) -> bool {
     normal(a.unwrap_or("")) == normal(b.unwrap_or(""))
 }
 
-/// A seat as a key: `<account>/<organisation>`, lower case, `""` for no organisation.
+/// A Claude seat as a key: `<account>/<organisation>`, lower case, `""` for no organisation.
+/// For a seat of any provider use [`Seat::key`], which puts the provider's word in front of any
+/// provider but Claude.
 pub fn seat_key(account: &str, organization: Option<&str>) -> String {
     format!("{}/{}", normal(account), normal(organization.unwrap_or("")))
 }
@@ -165,9 +168,11 @@ impl AccountIdentity {
 }
 
 impl Seat {
-    /// The same account by the one owner rule.
+    /// The same account by the one owner rule, of the same provider: an account id of one
+    /// provider never names another provider's account.
     pub fn same_account(&self, o: &Seat) -> bool {
-        AccountIdentity::of_seat(self).same_account(&AccountIdentity::of_seat(o))
+        self.provider == o.provider
+            && AccountIdentity::of_seat(self).same_account(&AccountIdentity::of_seat(o))
     }
 }
 
@@ -190,7 +195,7 @@ pub struct SeatGroup {
 
 fn group_key(seat: Option<&Seat>, profile: &str) -> String {
     match seat {
-        Some(s) if !s.account.is_empty() => seat_key(&s.account, s.organization.as_deref()),
+        Some(s) if !s.account.is_empty() => s.key(),
         _ => format!("profile/{profile}"),
     }
 }
@@ -200,11 +205,13 @@ fn group_key(seat: Option<&Seat>, profile: &str) -> String {
 /// its account id when there is exactly one such group; two groups with that account id leave
 /// it on its own. A profile with no account is its own.
 pub fn group_by_seat(profiles: &[ProfileSeat]) -> Vec<SeatGroup> {
-    let mut with_org: HashMap<String, Vec<String>> = HashMap::new();
+    // the groups that name an organisation, by provider and account id
+    let account_of = |s: &Seat| format!("{}:{}", s.provider.as_str(), normal(&s.account));
+    let mut with_org: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in profiles {
         if let Some(s) = &p.seat {
             if !s.account.is_empty() && !s.organization.as_deref().unwrap_or("").is_empty() {
-                let keys = with_org.entry(normal(&s.account)).or_default();
+                let keys = with_org.entry(account_of(s)).or_default();
                 let k = group_key(Some(s), &p.id);
                 if !keys.contains(&k) {
                     keys.push(k);
@@ -213,12 +220,12 @@ pub fn group_by_seat(profiles: &[ProfileSeat]) -> Vec<SeatGroup> {
         }
     }
     let mut order: Vec<String> = Vec::new();
-    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in profiles {
         let mut k = group_key(p.seat.as_ref(), &p.id);
         if let Some(s) = &p.seat {
             if !s.account.is_empty() && s.organization.as_deref().unwrap_or("").is_empty() {
-                if let Some(only) = with_org.get(&normal(&s.account)) {
+                if let Some(only) = with_org.get(&account_of(s)) {
                     if only.len() == 1 {
                         k = only[0].clone();
                     }

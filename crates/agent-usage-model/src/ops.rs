@@ -1,86 +1,47 @@
-//! The one boundary: `eval(op, input) -> output`, JSON in and JSON out.
+//! The operations the two JSON surfaces share: [`contract`](crate::contract) (cl_audit's
+//! language-neutral cases, a fixed clock and no source) and [`host`](crate::host) (production:
+//! the caller's clock and source, always).
 //!
-//! Every operation of the contract (`contract/README.md`, "Operations") is a name and an input
-//! object, answered with an output value of the contract's shape. This is a thin layer over
-//! the typed APIs of the other modules: it reads the input, calls them and writes the result.
-//! It is what the C ABI and the WASM build expose, and what the contract tests drive.
+//! Each operation is a name and an input object, answered with an output value. This is a thin
+//! layer over the typed APIs of the other modules: it reads the input, calls them and writes
+//! the result. The [`Mode`] says where `now` and `source` come from: the contract's defaults,
+//! or the input (required, never a default: a production call with no clock is a mistake, not
+//! a case to be answered with a made-up time).
 //!
 //! Money in the output is a JSON number (the contract's "whole units") and, beside it, the
 //! exact decimal as text (`usedDecimal`, `capDecimal`) for callers that must not use floats.
 
+use crate::claude::plan::{PlanFacts, PlanSize};
+use crate::claude::reader::{Belongs, Clue, ReaderMachine, Timing};
+use crate::claude::status::{self, ClaudeStatus};
+use crate::claude::usage;
+use crate::error::Error;
 use crate::headline::{self, Ages};
 use crate::identity::{self, AccountIdentity, ProfileSeat, SeatMatch};
 use crate::json::{self, epoch, num, Obj};
 use crate::limits::{self, FullMode, LimitKind, RefusedOn};
-use crate::model::{Credits, ScopedLimit, Seat, Usage};
+use crate::model::{Credits, ScopedLimit, Seat, Source, Usage};
 use crate::pace::{self, LimitSnapshot, PaceMark};
-use crate::plan::{PlanFacts, PlanSize};
-use crate::reader::{Belongs, Clue, Event, Failure, ReaderMachine, SignInRead, Timing};
 use crate::record::StatusRecord;
-use crate::status::{self, ClaudeStatus};
-use crate::time::{Epoch, CONTRACT_NOW, DISTANT_PAST};
-use crate::usage;
+use crate::time::{Epoch, CONTRACT_NOW};
 use serde_json::{json, Value};
-use std::fmt;
 
-/// Why an operation could not be answered.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Error {
-    /// No such operation.
-    UnknownOp(String),
-    /// The input is not what the operation takes (a word it does not know, a script step that
-    /// goes back in time...). Never silently defaulted.
-    BadInput(String),
+/// Where an operation's clock and source come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// The contract's: no `now` in the input means 1800000000, and a source is "contract".
+    Contract,
+    /// A host's: `now` (and, where numbers are read, `source`) must be in the input.
+    Host,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::UnknownOp(op) => write!(f, "unknown operation \"{op}\""),
-            Error::BadInput(why) => write!(f, "bad input: {why}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-/// Every operation `eval` answers.
-pub const OPS: [&str; 22] = [
-    "usage.parse",
-    "usage.claude_code",
-    "profile.parse",
-    "plan.size",
-    "seat.key",
-    "seat.compare",
-    "seat.group",
-    "reader.belongs",
-    "reader.script",
-    "limit.current",
-    "limit.full",
-    "limit.blocker",
-    "limit.has_five_hour",
-    "age.thresholds",
-    "record.decode",
-    "record.shown",
-    "credits.old",
-    "pace.compute",
-    "pace.holds",
-    "claude_status.parse",
-    "claude_status.backoff",
-    "claude_status.service_side",
-];
-
-/// Run one operation of the contract.
-///
-/// `op` is the operation's name (see [`OPS`]); `input` its input object. Times are seconds
-/// since 1970; where an operation needs a clock and the input names none, it is
-/// 1800000000 (2027-01-15T08:00:00Z).
-pub fn eval(op: &str, input: &Value) -> Result<Value, Error> {
+/// Run one of the operations both surfaces have. `None`: not one of them.
+pub(crate) fn dispatch(op: &str, input: &Value, mode: Mode) -> Option<Result<Value, Error>> {
     let empty = Obj::new();
     let i = input.as_object().unwrap_or(&empty);
-    match op {
-        "usage.parse" => Ok(op_usage_parse(i)),
-        "usage.claude_code" => Ok(op_usage_claude_code(i)),
+    Some(match op {
+        "usage.parse" => op_usage_parse(i, mode),
+        "usage.claude_code" => op_usage_claude_code(i, mode),
         "profile.parse" => Ok(op_profile_parse(i)),
         "plan.size" => Ok(op_plan_size(i)),
         "seat.key" => Ok(Value::from(identity::seat_key(
@@ -90,40 +51,39 @@ pub fn eval(op: &str, input: &Value) -> Result<Value, Error> {
         "seat.compare" => Ok(op_seat_compare(i)),
         "seat.group" => Ok(op_seat_group(i)),
         "reader.belongs" => Ok(op_reader_belongs(i)),
-        "reader.script" => op_reader_script(i),
-        "limit.current" => Ok(op_limit_current(i)),
-        "limit.full" => op_limit_full(i),
-        "limit.blocker" => Ok(op_limit_blocker(i)),
+        "limit.current" => op_limit_current(i, mode),
+        "limit.full" => op_limit_full(i, mode),
+        "limit.blocker" => op_limit_blocker(i, mode),
         "limit.has_five_hour" => op_limit_has_five_hour(i),
         "age.thresholds" => Ok(op_age_thresholds(i)),
-        "record.decode" => Ok(op_record_decode(i)),
-        "record.shown" => Ok(op_record_shown(i)),
-        "credits.old" => Ok(op_credits_old(i)),
-        "pace.compute" => op_pace_compute(i),
-        "pace.holds" => Ok(op_pace_holds(i)),
-        "claude_status.parse" => Ok(op_claude_status_parse(i)),
+        "record.decode" => op_record_decode(i, mode),
+        "record.shown" => op_record_shown(i, mode),
+        "credits.old" => op_credits_old(i, mode),
+        "pace.compute" => op_pace_compute(i, mode),
+        "pace.holds" => op_pace_holds(i, mode),
+        "claude_status.parse" => op_claude_status_parse(i, mode),
         "claude_status.backoff" => Ok(
             json!({ "seconds": status::poll_backoff(num(i.get("failures")).map_or(0, |x| x as i64)) }),
         ),
         "claude_status.service_side" => Ok(
             json!({ "serviceSide": status::service_side(json::string(i.get("state")).unwrap_or("")) }),
         ),
-        other => Err(Error::UnknownOp(other.to_string())),
-    }
+        _ => return None,
+    })
 }
 
 // -- reading the input ---------------------------------------------------------------------
 
-/// A case's raw JSON: `key` holds a JSON value, or `keyText` holds the bytes as a string (for
+/// A raw JSON input: `key` holds a JSON value, or `keyText` holds the bytes as a string (for
 /// something that is not JSON, which reads as `null`). `None`: neither is there.
-fn body(i: &Obj, key: &str) -> Option<Value> {
+pub(crate) fn body(i: &Obj, key: &str) -> Option<Value> {
     if let Some(Value::String(t)) = i.get(&format!("{key}Text")) {
         return Some(serde_json::from_str(t).unwrap_or(Value::Null));
     }
     i.get(key).cloned()
 }
 
-fn seat_of(v: Option<&Value>) -> Option<Seat> {
+pub(crate) fn seat_of(v: Option<&Value>) -> Option<Seat> {
     let d = json::obj(v)?;
     let account = json::string(d.get("account"))?;
     Some(Seat::claude(
@@ -150,8 +110,28 @@ fn time_of(v: Option<&Value>) -> Option<Epoch> {
     num(v)
 }
 
-fn now_of(i: &Obj) -> Epoch {
-    time_of(i.get("now")).unwrap_or(CONTRACT_NOW)
+/// The clock of the call: the input's `now`; without one, the contract's 1800000000, and a
+/// host's call is refused.
+fn now_of(i: &Obj, mode: Mode) -> Result<Epoch, Error> {
+    match (time_of(i.get("now")), mode) {
+        (Some(t), _) => Ok(t),
+        (None, Mode::Contract) => Ok(CONTRACT_NOW),
+        (None, Mode::Host) => Err(Error::BadInput(
+            "\"now\" (seconds since 1970) is required: the model has no clock of its own".into(),
+        )),
+    }
+}
+
+/// Where the numbers came from: the input's `source` (its word, see [`Source::from_word`]);
+/// without one, "contract" for the contract, and a host's call is refused.
+fn source_of(i: &Obj, mode: Mode) -> Result<Source, Error> {
+    match (json::string(i.get("source")), mode) {
+        (Some(w), _) => Ok(Source::from_word(w)),
+        (None, Mode::Contract) => Ok(Source::Other("contract".into())),
+        (None, Mode::Host) => Err(Error::BadInput(
+            "\"source\" is required (\"endpoint\", \"Claude Code\", \"status line\" or your own word)".into(),
+        )),
+    }
 }
 
 /// A profile's read interval in minutes as the app keeps it: 1 to 60.
@@ -189,7 +169,14 @@ fn credits_json(c: Option<&Credits>) -> Value {
     })
 }
 
-fn usage_json(u: Option<&Usage>) -> Value {
+fn window_json(w: &crate::model::QuotaWindow) -> Value {
+    serde_json::to_value(w).unwrap_or(Value::Null)
+}
+
+/// A reading as JSON: the contract's members, and beside them when it was read and where from
+/// (`fetchedAt`, `source`), the two windows as the model sees them (`fiveHourWindow` with its
+/// state: active, idle_unstarted or not_applicable; `weeklyWindow`).
+pub(crate) fn usage_json(u: Option<&Usage>) -> Value {
     let Some(u) = u else { return Value::Null };
     json!({
         "fiveHour": json::opt(u.five_hour),
@@ -199,28 +186,38 @@ fn usage_json(u: Option<&Usage>) -> Value {
         "noFiveHour": u.no_five_hour,
         "scoped": u.scoped.iter().map(scoped_json).collect::<Vec<_>>(),
         "credits": credits_json(u.credits.as_ref()),
+        "fetchedAt": epoch(Some(u.fetched_at)),
+        "source": u.source.as_str(),
+        "fiveHourWindow": window_json(&u.five_hour_window()),
+        "weeklyWindow": window_json(&u.weekly_window()),
     })
 }
 
 // -- the operations ----------------------------------------------------------------------------
 
-fn op_usage_parse(i: &Obj) -> Value {
+/// `body` (or `bodyText`): the endpoint's reply; with `now` and `source` in a host's call.
+fn op_usage_parse(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let (now, source) = (now_of(i, mode)?, source_of(i, mode)?);
     let Some(b) = body(i, "body") else {
-        return Value::Null;
+        return Ok(Value::Null);
     };
-    usage_json(usage::from_api(&b, CONTRACT_NOW, "contract").as_ref())
+    Ok(usage_json(usage::from_api(&b, now, source).as_ref()))
 }
 
-fn op_usage_claude_code(i: &Obj) -> Value {
+/// `lines` (parsed output lines), or `output` (Claude Code's output text, in which a line that
+/// is not JSON is skipped), and the `requestId`; with `now` and `source` in a host's call.
+fn op_usage_claude_code(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let (now, source) = (now_of(i, mode)?, source_of(i, mode)?);
     let id = json::string(i.get("requestId")).unwrap_or("u1");
-    let lines: Vec<Value> = match i.get("lines") {
-        Some(Value::Array(a)) => a.clone(),
+    let lines: Vec<Value> = match (i.get("lines"), json::string(i.get("output"))) {
+        (Some(Value::Array(a)), _) => a.clone(),
+        (_, Some(text)) => usage::claude_code_lines(text),
         _ => Vec::new(),
     };
-    json!({
-        "usage": usage_json(usage::from_claude_code(&lines, id, CONTRACT_NOW, "contract").as_ref()),
+    Ok(json!({
+        "usage": usage_json(usage::from_claude_code(&lines, id, now, source).as_ref()),
         "saidNoLimits": usage::claude_code_said_no_limits(&lines, id),
-    })
+    }))
 }
 
 fn op_profile_parse(i: &Obj) -> Value {
@@ -287,7 +284,7 @@ fn op_seat_group(i: &Obj) -> Value {
 
 fn op_reader_belongs(i: &Obj) -> Value {
     let m = ReaderMachine::new(
-        Timing::new(300.0, "endpoint"),
+        Timing::new(300.0, Source::Endpoint),
         seat_of(i.get("linked")),
         CONTRACT_NOW,
     );
@@ -310,10 +307,12 @@ fn op_reader_belongs(i: &Obj) -> Value {
 /// usage_failed, lookup; default `at`) is when its question was asked, never later than `at`.
 /// A snapshot's `nextTryAfterSeconds` and `nextLookupAfterSeconds` count from the last step's
 /// time.
-fn op_reader_script(i: &Obj) -> Result<Value, Error> {
+pub(crate) fn op_reader_script(i: &Obj) -> Result<Value, Error> {
+    use crate::claude::reader::{Event, Failure, SignInRead};
+    use crate::time::DISTANT_PAST;
     let t0 = CONTRACT_NOW;
     let mut m = ReaderMachine::new(
-        Timing::new(num(i.get("pollSeconds")).unwrap_or(300.0), "endpoint"),
+        Timing::new(num(i.get("pollSeconds")).unwrap_or(300.0), Source::Endpoint),
         seat_of(i.get("linked")),
         t0,
     );
@@ -328,20 +327,20 @@ fn op_reader_script(i: &Obj) -> Result<Value, Error> {
             }
         };
         json!({
-            "state": m.state.kind(),
+            "state": m.state().kind(),
             "failing": m.failing(),
-            "inFlight": m.in_flight,
-            "backoffSeconds": m.backoff,
-            "nextTryAfterSeconds": after(m.next_fetch),
-            "nextLookupAfterSeconds": after(m.next_lookup),
-            "weekly": json::opt(m.usage.as_ref().and_then(|u| u.weekly)),
-            "fiveHour": json::opt(m.usage.as_ref().and_then(|u| u.five_hour)),
-            "held": m.held.is_some(),
-            "unconfirmed": m.unconfirmed,
-            "numbersOwner": json::opt(m.numbers_owner.clone()),
-            "numbersAccount": json::opt(m.numbers_account.clone()),
-            "numbersOrganization": json::opt(m.numbers_organization.clone()),
-            "loginEmail": json::opt(m.login_email.clone()),
+            "inFlight": m.in_flight(),
+            "backoffSeconds": m.backoff(),
+            "nextTryAfterSeconds": after(m.next_fetch()),
+            "nextLookupAfterSeconds": after(m.next_lookup()),
+            "weekly": json::opt(m.usage().and_then(|u| u.weekly)),
+            "fiveHour": json::opt(m.usage().and_then(|u| u.five_hour)),
+            "held": m.held().is_some(),
+            "unconfirmed": m.unconfirmed(),
+            "numbersOwner": json::opt(m.numbers_owner()),
+            "numbersAccount": json::opt(m.numbers_account()),
+            "numbersOrganization": json::opt(m.numbers_organization()),
+            "loginEmail": json::opt(m.login_email()),
         })
     };
     let steps: Vec<&Obj> = match i.get("steps") {
@@ -369,7 +368,7 @@ fn op_reader_script(i: &Obj) -> Result<Value, Error> {
         }
         let text = |k: &str| json::string(s.get(k)).map(str::to_string);
         let key = || text("key").unwrap_or_else(|| "k1".to_string());
-        let generation = m.generation;
+        let generation = m.generation();
         match event_name {
             "tick" => {
                 m.handle(Event::Tick {
@@ -407,7 +406,7 @@ fn op_reader_script(i: &Obj) -> Result<Value, Error> {
             }
             "usage" => {
                 let (five, week) = (num(s.get("fiveHour")), num(s.get("weekly")));
-                let mut u = Usage::empty(at, "endpoint");
+                let mut u = Usage::empty(at, Source::Endpoint);
                 u.five_hour = five;
                 u.five_hour_resets = five.map(|_| at + 3600.0);
                 u.weekly = week;
@@ -462,13 +461,17 @@ fn op_reader_script(i: &Obj) -> Result<Value, Error> {
     Ok(json!({ "final": snapshot(&m, clock), "observed": observed }))
 }
 
-fn op_limit_current(i: &Obj) -> Value {
-    let (p, r) = limits::current(num(i.get("percent")), time_of(i.get("resetsAt")), now_of(i));
-    json!({ "percent": json::opt(p), "resetsAt": epoch(r) })
+fn op_limit_current(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let (p, r) = limits::current(
+        num(i.get("percent")),
+        time_of(i.get("resetsAt")),
+        now_of(i, mode)?,
+    );
+    Ok(json!({ "percent": json::opt(p), "resetsAt": epoch(r) }))
 }
 
-fn op_limit_full(i: &Obj) -> Result<Value, Error> {
-    let mode = match word(i.get("mode"), &["acts", "display"], "limit.full mode")? {
+fn op_limit_full(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let full_mode = match word(i.get("mode"), &["acts", "display"], "limit.full mode")? {
         Some("display") => FullMode::Display,
         _ => FullMode::Acts {
             fresh_for: num(i.get("freshForSeconds")).unwrap_or(360.0),
@@ -476,25 +479,25 @@ fn op_limit_full(i: &Obj) -> Result<Value, Error> {
     };
     let p = num(i.get("percent"));
     Ok(json!({
-        "full": limits::full(p, time_of(i.get("resetsAt")), time_of(i.get("readAt")), mode, now_of(i)),
+        "full": limits::full(p, time_of(i.get("resetsAt")), time_of(i.get("readAt")), full_mode, now_of(i, mode)?),
         "rounded100": limits::is_full(p),
     }))
 }
 
-fn op_limit_blocker(i: &Obj) -> Value {
+fn op_limit_blocker(i: &Obj, mode: Mode) -> Result<Value, Error> {
     let b = limits::blocker(
         num(i.get("fiveHour")),
         time_of(i.get("fiveHourResetsAt")),
         num(i.get("weekly")),
         time_of(i.get("weeklyResetsAt")),
-        now_of(i),
+        now_of(i, mode)?,
     );
     let name = |k: Option<LimitKind>| k.map_or(Value::Null, |k| Value::from(k.as_str()));
-    json!({
+    Ok(json!({
         "kind": name(b.map(|b| b.kind)),
         "resetsAt": epoch(b.and_then(|b| b.resets)),
         "alsoFull": name(b.and_then(|b| b.also_full)),
-    })
+    }))
 }
 
 fn op_limit_has_five_hour(i: &Obj) -> Result<Value, Error> {
@@ -537,23 +540,24 @@ fn record_json(r: &StatusRecord) -> Value {
         "numbersOrganization": json::opt(r.numbers_organization.clone()),
         "ownerUnconfirmed": json::opt(r.owner_unconfirmed),
         "nextTry": epoch(r.next_try),
-        "source": json::opt(r.source.clone()),
+        "source": json::opt(r.source.as_ref().map(|s| s.as_str().to_string())),
     })
 }
 
-fn op_record_decode(i: &Obj) -> Value {
-    body(i, "file")
-        .and_then(|f| StatusRecord::decode(&f, CONTRACT_NOW))
-        .map_or(Value::Null, |r| record_json(&r))
+fn op_record_decode(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let now = now_of(i, mode)?;
+    Ok(body(i, "file")
+        .and_then(|f| StatusRecord::decode(&f, now))
+        .map_or(Value::Null, |r| record_json(&r)))
 }
 
 /// What a reader that draws the headline may show of the file now: the record as it is now (a
 /// limit past its reset has no number; an expired or absent sign-in, or no plan, shows none),
 /// then the headline's answer for the profile's read interval.
-fn op_record_shown(i: &Obj) -> Value {
-    let now = now_of(i);
+fn op_record_shown(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let now = now_of(i, mode)?;
     let Some(decoded) = body(i, "file").and_then(|f| StatusRecord::decode(&f, now)) else {
-        return Value::Null;
+        return Ok(Value::Null);
     };
     let ages = Ages::of_poll_minutes(poll_minutes(i));
     let raw = decoded.current(now);
@@ -562,7 +566,7 @@ fn op_record_shown(i: &Obj) -> Value {
     let mut out = record_json(&s);
     // the tier's read time: the numbers' own, which exist only with a number and a time
     let read_at = raw
-        .usage("contract")
+        .usage(Source::Other("contract".into()))
         .map(|u| u.fetched_at)
         .filter(|_| answer.read_time());
     let tier = headline::tier(&answer, read_at, now, &ages);
@@ -572,21 +576,14 @@ fn op_record_shown(i: &Obj) -> Value {
         m.insert("acts".into(), Value::from(answer.acts()));
         m.insert("grey".into(), Value::from(tier == headline::Tier::Stale));
     }
-    out
+    Ok(out)
 }
 
-fn op_credits_old(i: &Obj) -> Value {
-    let mut r = StatusRecord::new("ok");
-    r.credits = Some(Credits {
-        enabled: true,
-        used: crate::decimal::Decimal::new(1, 0),
-        cap: None,
-        currency: Some("USD".into()),
-        out: false,
-        spent_at: None,
-    });
-    r.credits_at = time_of(i.get("creditsAt"));
-    json!({ "old": r.credits_old(poll_minutes(i), now_of(i)) })
+/// `creditsAt`: when the credits were read (none: not judged), `pollMinutes`, `now`.
+fn op_credits_old(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    Ok(json!({
+        "old": limits::credits_old(time_of(i.get("creditsAt")), poll_minutes(i), now_of(i, mode)?)
+    }))
 }
 
 fn snapshots(v: Option<&Value>) -> Vec<LimitSnapshot> {
@@ -606,12 +603,12 @@ fn snapshots(v: Option<&Value>) -> Vec<LimitSnapshot> {
         .collect()
 }
 
-fn op_pace_compute(i: &Obj) -> Result<Value, Error> {
+fn op_pace_compute(i: &Obj, mode: Mode) -> Result<Value, Error> {
     let kind = match word(i.get("limit"), &["five_hour", "week"], "pace.compute limit")? {
         Some("five_hour") => LimitKind::FiveHour,
         _ => LimitKind::Week,
     };
-    let Some(p) = pace::pace(&snapshots(i.get("snapshots")), kind, now_of(i)) else {
+    let Some(p) = pace::pace(&snapshots(i.get("snapshots")), kind, now_of(i, mode)?) else {
         return Ok(Value::Null);
     };
     Ok(json!({
@@ -625,27 +622,38 @@ fn op_pace_compute(i: &Obj) -> Result<Value, Error> {
     }))
 }
 
-fn op_pace_holds(i: &Obj) -> Value {
+fn op_pace_holds(i: &Obj, mode: Mode) -> Result<Value, Error> {
     let m = PaceMark {
         projected: num(i.get("projected")).unwrap_or(0.0),
         reaches: time_of(i.get("reachesAt")),
         resets: time_of(i.get("resetsAt")),
     };
-    json!({ "holds": m.holds(num(i.get("percent")), time_of(i.get("limitResetsAt")), now_of(i)), "over": m.over() })
+    Ok(
+        json!({ "holds": m.holds(num(i.get("percent")), time_of(i.get("limitResetsAt")), now_of(i, mode)?), "over": m.over() }),
+    )
 }
 
-fn op_claude_status_parse(i: &Obj) -> Value {
-    let fetched = now_of(i);
-    let Some(s) = body(i, "feed").and_then(|f| ClaudeStatus::parse(&f, fetched)) else {
-        return Value::Null;
+/// `feed` (the summary as JSON) or `feedText` (as text: refused past `MAX_BYTES`), fetched at
+/// `now`; `at`, when given, is the time the verdicts are judged at.
+fn op_claude_status_parse(i: &Obj, mode: Mode) -> Result<Value, Error> {
+    let fetched = now_of(i, mode)?;
+    let parsed = match (i.get("feedText"), i.get("feed")) {
+        (Some(Value::String(t)), _) => ClaudeStatus::parse_text(t, fetched),
+        (Some(_), _) => None,
+        (None, Some(f)) => ClaudeStatus::parse(f, fetched),
+        (None, None) => None,
+    };
+    let Some(s) = parsed else {
+        return Ok(Value::Null);
     };
     let at = time_of(i.get("at")).unwrap_or(fetched);
     let incident = s.incident.as_ref().map_or(
         Value::Null,
         |x| json!({ "name": x.name, "status": x.status, "startedAt": epoch(x.started_at) }),
     );
-    // (cl_audit's own sentences are not pinned: only whether there is one)
-    json!({
+    // (cl_audit's own sentences are not pinned by the contract: only whether there is one; the
+    // sentences themselves are `problem` and `failureReason`, for a host that shows them)
+    Ok(json!({
         "overall": s.overall.as_str(),
         "overallText": json::opt(s.overall_text.clone()),
         "claudeCode": s.claude_code.as_str(),
@@ -657,5 +665,7 @@ fn op_claude_status_parse(i: &Obj) -> Value {
         "stale": s.is_stale(at),
         "hasProblemText": s.readers_problem(at).is_some(),
         "hasFailureReason": s.failure_reason(at).is_some(),
-    })
+        "problem": json::opt(s.readers_problem(at)),
+        "failureReason": json::opt(s.failure_reason(at)),
+    }))
 }

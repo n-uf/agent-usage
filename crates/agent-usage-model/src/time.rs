@@ -15,6 +15,53 @@ pub const DISTANT_FUTURE: Epoch = f64::INFINITY;
 /// The clock of a case that names none: 2027-01-15T08:00:00Z.
 pub const CONTRACT_NOW: Epoch = 1_800_000_000.0;
 
+/// `#[serde(with = "wire")]` for a time that may be one of the two infinities (JSON has no
+/// infinity): a finite time is a number, `-inf` is `"distantPast"` and `+inf` `"distantFuture"`.
+pub mod wire {
+    use serde::de::{Error, Visitor};
+    use serde::{Deserializer, Serializer};
+    use std::fmt;
+
+    pub fn serialize<S: Serializer>(t: &f64, s: S) -> Result<S::Ok, S::Error> {
+        if t.is_nan() {
+            Err(serde::ser::Error::custom("a time is not a number"))
+        } else if t.is_finite() {
+            s.serialize_f64(*t)
+        } else if *t < 0.0 {
+            s.serialize_str("distantPast")
+        } else {
+            s.serialize_str("distantFuture")
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = f64;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("seconds since 1970, \"distantPast\" or \"distantFuture\"")
+            }
+            fn visit_f64<E: Error>(self, x: f64) -> Result<f64, E> {
+                Ok(x)
+            }
+            fn visit_i64<E: Error>(self, x: i64) -> Result<f64, E> {
+                Ok(x as f64)
+            }
+            fn visit_u64<E: Error>(self, x: u64) -> Result<f64, E> {
+                Ok(x as f64)
+            }
+            fn visit_str<E: Error>(self, s: &str) -> Result<f64, E> {
+                match s {
+                    "distantPast" => Ok(f64::NEG_INFINITY),
+                    "distantFuture" => Ok(f64::INFINITY),
+                    other => Err(E::custom(format!("not a time: {other:?}"))),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// A time as Anthropic's replies write it: a number of seconds (a number above 1e12 is
 /// milliseconds), or an ISO 8601 text with a zone, with or without fractional seconds.
 pub fn parse_date(v: Option<&Value>) -> Option<Epoch> {
@@ -28,8 +75,11 @@ pub fn parse_date(v: Option<&Value>) -> Option<Epoch> {
     }
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM|+HHMM|-HHMM)`.
+/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH|-HH|+HH:MM|-HH:MM|+HHMM|-HHMM)`, with white space
+/// round it ignored. Where this differs from Foundation's `ISO8601DateFormatter`, see
+/// `docs/model.md`.
 pub fn parse_iso(s: &str) -> Option<Epoch> {
+    let s = s.trim();
     let b = s.as_bytes();
     let digits = |from: usize, n: usize| -> Option<i64> {
         let part = b.get(from..from + n)?;
@@ -80,6 +130,8 @@ pub fn parse_iso(s: &str) -> Option<Epoch> {
             let h = digits(i + 1, 2)?;
             let (m, used) = if b.get(i + 3) == Some(&b':') {
                 (digits(i + 4, 2)?, 6)
+            } else if i + 3 == b.len() {
+                (0, 3)
             } else {
                 (digits(i + 3, 2)?, 5)
             };
@@ -145,6 +197,11 @@ mod tests {
             Some(1_800_007_200.0)
         );
         assert_eq!(parse_iso("2027-01-15T12:00:00+0200"), Some(1_800_007_200.0));
+        // an hours-only offset, and white space round the text
+        assert_eq!(parse_iso("2027-01-15T12:00:00+02"), Some(1_800_007_200.0));
+        assert_eq!(parse_iso("2027-01-15T04:00:00-06"), Some(1_800_007_200.0));
+        assert_eq!(parse_iso("  2027-01-15T10:00:00Z\n"), Some(1_800_007_200.0));
+        assert_eq!(parse_iso("2027-01-15T12:00:00+2"), None);
         assert_eq!(parse_iso("2027-01-15"), None);
         assert_eq!(parse_iso("2027-02-30T10:00:00Z"), None);
         assert_eq!(parse_iso("2027-01-15T10:00:00"), None);

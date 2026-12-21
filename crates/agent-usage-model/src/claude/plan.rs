@@ -8,10 +8,12 @@
 
 use crate::json::{self, Obj};
 use crate::time::{parse_date, Epoch};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Whether the account has a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlanVerdict {
     /// Max or Pro on the account, or a paid organisation type.
     Paid,
@@ -34,7 +36,8 @@ impl PlanVerdict {
 
 /// The plan facts of a profile reply. Read defensively: a field may be missing, of another
 /// type, or new.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanFacts {
     /// `organization.organization_type` (`claude_max`, `claude_pro`, `claude_team`, ...).
     pub org_type: Option<String>,
@@ -54,10 +57,7 @@ pub struct PlanFacts {
 /// Organisation types that are no plan: empty, `free...`, `none`. Every other type is a paid
 /// one (claude_max, claude_pro, claude_team, claude_enterprise and any a later Claude adds).
 pub fn is_free_type(t: Option<&str>) -> bool {
-    let t = t
-        .unwrap_or("")
-        .trim_matches(|c| c == ' ' || c == '\t')
-        .to_lowercase();
+    let t = json::trim_blanks(t.unwrap_or("")).to_lowercase();
     t.is_empty() || t.contains("free") || t == "none"
 }
 
@@ -119,7 +119,7 @@ pub struct PlanSize {
 }
 
 fn clean(s: &Option<String>) -> Option<&str> {
-    let t = s.as_deref()?.trim_matches(|c| c == ' ' || c == '\t');
+    let t = json::trim_blanks(s.as_deref()?);
     (!t.is_empty()).then_some(t)
 }
 

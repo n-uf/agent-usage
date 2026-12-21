@@ -6,7 +6,7 @@
 
 use crate::decimal::Decimal;
 use crate::json::{self, Obj};
-use crate::model::{Credits, ScopedLimit, Usage};
+use crate::model::{Credits, ScopedLimit, Source, Usage};
 use crate::time::{parse_date, Epoch};
 use serde_json::Value;
 
@@ -22,8 +22,8 @@ pub fn percent(w: &Obj) -> Option<f64> {
 /// and the `{limits: [{type, percent, resets_at}]}` variant (any kind naming "seven" or "week"
 /// is the week). `None` when the reply holds no window number at all.
 ///
-/// `now`: when it was read. `source`: how the caller names where the numbers came from.
-pub fn from_api(body: &Value, now: Epoch, source: &str) -> Option<Usage> {
+/// `now`: when it was read. `source`: where the numbers came from.
+pub fn from_api(body: &Value, now: Epoch, source: Source) -> Option<Usage> {
     let j = body.as_object()?;
     let mut u = Usage::empty(now, source);
     if let Some(w) = json::obj(j.get("five_hour")) {
@@ -63,6 +63,30 @@ pub fn from_api(body: &Value, now: Epoch, source: &str) -> Option<Usage> {
     Some(u)
 }
 
+/// Claude Code's output as its lines of JSON: split on `\n`, a line that is not JSON skipped
+/// (the output may carry other text, and a half line at the end), as cl_audit does.
+pub fn claude_code_lines(output: &str) -> Vec<Value> {
+    output
+        .split('\n')
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect()
+}
+
+/// [`from_claude_code`] over Claude Code's whole output text.
+pub fn from_claude_code_output(
+    output: &str,
+    request_id: &str,
+    now: Epoch,
+    source: Source,
+) -> Option<Usage> {
+    from_claude_code(&claude_code_lines(output), request_id, now, source)
+}
+
+/// [`claude_code_said_no_limits`] over Claude Code's whole output text.
+pub fn claude_code_output_said_no_limits(output: &str, request_id: &str) -> bool {
+    claude_code_said_no_limits(&claude_code_lines(output), request_id)
+}
+
 /// Claude Code's answer to a `get_usage` control request, from its output lines (stream-json
 /// objects): the `control_response` for `request_id`, whose `response.response.rate_limits` is
 /// the usage endpoint's own body. Where it differs from the endpoint's body:
@@ -76,7 +100,7 @@ pub fn from_claude_code(
     lines: &[Value],
     request_id: &str,
     now: Epoch,
-    source: &str,
+    source: Source,
 ) -> Option<Usage> {
     let r = matching_response(lines, request_id)?;
     if json::string(r.get("subtype")) != Some("success") {
@@ -145,16 +169,30 @@ fn lenient_flag(v: Option<&Value>) -> Option<bool> {
     }
 }
 
-/// `{amount_minor, currency, exponent}` as whole units: `420` at exponent 2 is `4.20`. An
-/// amount is taken only where the unit is given (a missing exponent is 2).
-fn money(v: Option<&Value>) -> Option<(Decimal, Option<String>)> {
+/// An object's `{amount_minor, currency, exponent}`: the amount, when it can be one, and the
+/// currency the object names, which stays when the amount does not.
+struct Money {
+    amount: Option<Decimal>,
+    currency: Option<String>,
+}
+
+/// `{amount_minor, currency, exponent}` as whole units: `420` at exponent 2 is `4.20` (a
+/// missing exponent is 2). `None` when there is no such object. An amount that is not a number,
+/// or has an exponent out of range, is unknown (never zero), and the currency is still the
+/// object's (cl_audit drops both; the currency is a fact the reply gave).
+fn money(v: Option<&Value>) -> Option<Money> {
     let d = json::obj(v)?;
-    let Value::Number(minor) = d.get("amount_minor")? else {
-        return None;
+    let amount = match d.get("amount_minor") {
+        Some(Value::Number(minor)) => {
+            let exponent = json::num(d.get("exponent")).map_or(2, |x| x as i64);
+            Decimal::from_minor(minor, exponent)
+        }
+        _ => None,
     };
-    let exponent = json::num(d.get("exponent")).map_or(2, |x| x as i64);
-    let amount = Decimal::from_minor(minor, exponent)?;
-    Some((amount, json::string(d.get("currency")).map(str::to_string)))
+    Some(Money {
+        amount,
+        currency: json::string(d.get("currency")).map(str::to_string),
+    })
 }
 
 /// `spend: {enabled, disabled_reason, used: {amount_minor, currency, exponent}, limit}` and
@@ -164,11 +202,20 @@ pub fn credits(j: &Obj) -> Option<Credits> {
     let reached_cap = extra.and_then(|e| lenient_flag(e.get("spend_limit_reached"))) == Some(true);
     if let Some(s) = json::obj(j.get("spend")) {
         let used = money(s.get("used"));
-        let cap = money(s.get("limit")).or_else(|| money(s.get("cap")));
+        // the cap is `limit`, or `cap` where `limit` gave no usable amount
+        let (limit, alt) = (money(s.get("limit")), money(s.get("cap")));
+        let usable = |m: &Option<Money>| m.as_ref().is_some_and(|m| m.amount.is_some());
+        let cap = if usable(&limit) {
+            limit
+        } else if usable(&alt) {
+            alt
+        } else {
+            limit.or(alt)
+        };
         let currency = used
             .as_ref()
-            .and_then(|u| u.1.clone())
-            .or_else(|| cap.as_ref().and_then(|c| c.1.clone()))
+            .and_then(|u| u.currency.clone())
+            .or_else(|| cap.as_ref().and_then(|c| c.currency.clone()))
             .or_else(|| {
                 extra
                     .and_then(|e| json::string(e.get("currency")))
@@ -176,8 +223,8 @@ pub fn credits(j: &Obj) -> Option<Credits> {
             });
         return Some(Credits {
             enabled: lenient_flag(s.get("enabled")).unwrap_or(false),
-            used: used.map(|u| u.0),
-            cap: cap.map(|c| c.0),
+            used: used.and_then(|u| u.amount),
+            cap: cap.and_then(|c| c.amount),
             currency,
             out: json::string(s.get("disabled_reason")) == Some("out_of_credits") || reached_cap,
             spent_at: None,
@@ -303,10 +350,24 @@ pub fn scoped(j: &Obj) -> Vec<ScopedLimit> {
 
 // -- the profile reply's ids ----------------------------------------------------------------
 
-/// The first e-mail address anywhere in the profile reply (it sits under `account.email_address`
-/// or `email`): a key with "email" in its name whose value is text with an `@`, else the first
-/// found deeper.
+/// The account's e-mail address in the profile reply: `account.email_address`, then
+/// `account.email`, then the first one found anywhere (a key with "email" in its name whose
+/// value is text with an `@`, in key order, then deeper). Swift searches in dictionary order,
+/// which is not stable; the two keys the reply really uses go first so that the answer is.
 pub fn email(reply: &Value) -> Option<String> {
+    let account = json::obj(json::obj(Some(reply))?.get("account"));
+    let named = |key: &str| {
+        account
+            .and_then(|a| json::string(a.get(key)))
+            .filter(|s| s.contains('@'))
+            .map(str::to_string)
+    };
+    named("email_address")
+        .or_else(|| named("email"))
+        .or_else(|| find_email(reply))
+}
+
+fn find_email(reply: &Value) -> Option<String> {
     match reply {
         Value::Object(d) => {
             for (k, x) in d {
@@ -318,9 +379,9 @@ pub fn email(reply: &Value) -> Option<String> {
                     }
                 }
             }
-            d.values().find_map(email)
+            d.values().find_map(find_email)
         }
-        Value::Array(a) => a.iter().find_map(email),
+        Value::Array(a) => a.iter().find_map(find_email),
         _ => None,
     }
 }
@@ -340,4 +401,87 @@ pub fn account_id(reply: &Value) -> Option<String> {
 /// The account's organisation id (`organization.uuid`), or `None` when it names none.
 pub fn organization_id(reply: &Value) -> Option<String> {
     uuid_of(reply, "organization")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_currency_stays_when_the_amount_is_unusable() {
+        let body = json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {
+                "enabled": true,
+                "used": {"amount_minor": "420", "currency": "EUR"},
+                "limit": {"amount_minor": 5000, "currency": "EUR", "exponent": 99},
+            },
+        });
+        let c = from_api(&body, 0.0, Source::Endpoint)
+            .unwrap()
+            .credits
+            .unwrap();
+        assert_eq!(c.used, None);
+        assert_eq!(c.cap, None);
+        assert_eq!(c.currency.as_deref(), Some("EUR"));
+        // a usable amount beside an unusable one keeps both facts
+        let body = json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {"used": {"amount_minor": 420, "currency": "USD"}, "limit": {"currency": "USD"}},
+        });
+        let c = from_api(&body, 0.0, Source::Endpoint)
+            .unwrap()
+            .credits
+            .unwrap();
+        assert_eq!(c.used.unwrap().to_string(), "4.20");
+        assert_eq!(c.cap, None);
+        // `cap` is used where `limit` has no amount
+        let body = json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {"used": {"amount_minor": 420, "currency": "USD"}, "limit": {"currency": "USD"},
+                      "cap": {"amount_minor": 5000}},
+        });
+        let c = from_api(&body, 0.0, Source::Endpoint)
+            .unwrap()
+            .credits
+            .unwrap();
+        assert_eq!(c.cap.unwrap().to_string(), "50.00");
+    }
+
+    #[test]
+    fn email_prefers_the_accounts_own_address() {
+        let reply = json!({
+            "a_contact": {"email": "other@example.com"},
+            "account": {"email": "second@example.com", "email_address": "ann@example.com"},
+        });
+        assert_eq!(email(&reply).as_deref(), Some("ann@example.com"));
+        let reply = json!({
+            "a_contact": {"email": "other@example.com"},
+            "account": {"email": "second@example.com"},
+        });
+        assert_eq!(email(&reply).as_deref(), Some("second@example.com"));
+        // no `@`: not an address, so the search goes on
+        let reply =
+            json!({"account": {"email_address": "none"}, "z": {"email": "last@example.com"}});
+        assert_eq!(email(&reply).as_deref(), Some("last@example.com"));
+        assert_eq!(email(&json!({"account": {}})), None);
+    }
+
+    #[test]
+    fn claude_code_output_skips_lines_that_are_not_json() {
+        let ok = r#"{"type":"control_response","response":{"request_id":"u1","subtype":"success","response":{"rate_limits":{"seven_day":{"utilization":12.5,"resets_at":"2027-01-20T00:00:00Z"}}}}}"#;
+        let output = format!("starting up\n\n{{\"type\":\"system\"}}\n{ok}\n{{\"half\":");
+        let u = from_claude_code_output(&output, "u1", 5.0, Source::ClaudeCode).unwrap();
+        assert_eq!(u.weekly, Some(12.5));
+        assert_eq!(u.fetched_at, 5.0);
+        assert_eq!(u.source, Source::ClaudeCode);
+        assert!(from_claude_code_output(&output, "other", 5.0, Source::StatusLine).is_none());
+        let none = r#"{"type":"control_response","response":{"request_id":"u2","subtype":"success","response":{"rate_limits":null}}}"#;
+        assert!(claude_code_output_said_no_limits(
+            &format!("noise\n{none}"),
+            "u2"
+        ));
+        assert!(!claude_code_output_said_no_limits(&output, "u2"));
+    }
 }

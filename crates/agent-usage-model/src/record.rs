@@ -15,8 +15,8 @@ use crate::identity::AccountIdentity;
 use crate::json::{
     self, required_flag, required_num, strict_flag, strict_num, strict_str, Obj, WrongType,
 };
-use crate::limits::{self, grey_after_seconds};
-use crate::model::{Credits, ScopedLimit, Usage};
+use crate::limits;
+use crate::model::{Credits, ScopedLimit, Source, Usage};
 use crate::time::Epoch;
 use serde_json::Value;
 
@@ -62,7 +62,7 @@ pub struct StatusRecord {
     pub five_hour_resets: Option<Epoch>,
     pub weekly_resets: Option<Epoch>,
     pub plan: Option<String>,
-    pub source: Option<String>,
+    pub source: Option<Source>,
     pub scoped: Option<Vec<ScopedLimit>>,
     pub credits: Option<Credits>,
     /// When the credits were read.
@@ -86,7 +86,9 @@ fn decode_credits(v: &Value) -> Result<Credits, WrongType> {
     let amount = |key: &str| -> Result<Option<Decimal>, WrongType> {
         match m.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Number(n)) => Decimal::from_json(n).map(Some).ok_or(WrongType),
+            // a number, but not one an amount can be (too many places, not finite): the amount
+            // is unknown, which is not a file of the wrong type
+            Some(Value::Number(n)) => Ok(Decimal::from_json(n)),
             Some(_) => Err(WrongType),
         }
     };
@@ -211,7 +213,7 @@ impl StatusRecord {
             five_hour_resets: strict_num(m, "fiveHourResets")?,
             weekly_resets: strict_num(m, "weeklyResets")?,
             plan: strict_str(m, "plan")?,
-            source: strict_str(m, "source")?,
+            source: strict_str(m, "source")?.map(|w| Source::from_word(&w)),
             scoped: optional(m, "scoped", decode_scoped)?,
             credits: optional(m, "credits", decode_credits)?,
             credits_at: strict_num(m, "creditsAt")?,
@@ -310,7 +312,7 @@ impl StatusRecord {
 
     /// The numbers the record carries, as a [`Usage`] (`None` without any or without a read
     /// time); `source` names where they came from when the record does not.
-    pub fn usage(&self, source: &str) -> Option<Usage> {
+    pub fn usage(&self, source: Source) -> Option<Usage> {
         let at = self.updated_at?;
         if self.five_hour.is_none() && self.weekly.is_none() {
             return None;
@@ -321,7 +323,7 @@ impl StatusRecord {
             weekly: self.weekly,
             weekly_resets: self.weekly_resets,
             fetched_at: at,
-            source: self.source.clone().unwrap_or_else(|| source.to_string()),
+            source: self.source.clone().unwrap_or(source),
             scoped: self.scoped.clone().unwrap_or_default(),
             credits: self.credits.clone(),
             no_five_hour: self.no_five_hour == Some(true),
@@ -331,10 +333,7 @@ impl StatusRecord {
     /// The credits were read longer ago than the grey threshold for the profile's read
     /// interval. A record without the time is not judged.
     pub fn credits_old(&self, poll_minutes: i64, now: Epoch) -> bool {
-        match (&self.credits, self.credits_at) {
-            (Some(_), Some(at)) => now - at > grey_after_seconds(poll_minutes),
-            _ => false,
-        }
+        self.credits.is_some() && limits::credits_old(self.credits_at, poll_minutes, now)
     }
 
     // -- the headline --------------------------------------------------------------------------

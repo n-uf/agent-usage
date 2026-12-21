@@ -9,17 +9,30 @@
 //! unique, all required keys there, every operation of `OPS` used by at least one case, every
 //! case's operation implemented.
 
-use agent_usage_model::{eval, OPS};
+use agent_usage_model::contract::{eval, OPS};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// The number of cases the contract at `contract/SOURCE` holds.
-const EXPECTED_CASES: usize = 181;
+fn contract_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract")
+}
 
 fn cases_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract/cases")
+    contract_dir().join("cases")
+}
+
+/// The number of cases the contract holds, from the `cases:` line of `contract/SOURCE` (taking
+/// a newer contract means updating that file, and nothing here).
+fn expected_cases() -> usize {
+    let source = fs::read_to_string(contract_dir().join("SOURCE"))
+        .unwrap_or_else(|e| panic!("cannot read contract/SOURCE: {e}"));
+    source
+        .lines()
+        .find_map(|l| l.strip_prefix("cases:"))
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or_else(|| panic!("contract/SOURCE has no \"cases: <number>\" line"))
 }
 
 fn describe(v: &Value) -> String {
@@ -208,9 +221,10 @@ fn every_contract_case_passes() {
             "operations a case uses that eval does not implement: {unknown:?}"
         ));
     }
-    if total != EXPECTED_CASES {
+    let expected = expected_cases();
+    if total != expected {
         structural.push(format!(
-            "expected {EXPECTED_CASES} cases (contract/SOURCE), found {total}"
+            "expected {expected} cases (contract/SOURCE), found {total}"
         ));
     }
 
@@ -230,7 +244,7 @@ fn every_contract_case_passes() {
         "contract: {failed} case(s) failed, {} structural problem(s)",
         structural.len()
     );
-    assert_eq!(passed, EXPECTED_CASES);
+    assert_eq!(passed, expected);
 }
 
 #[test]

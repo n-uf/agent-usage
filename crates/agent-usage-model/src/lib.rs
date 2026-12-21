@@ -7,31 +7,33 @@
 //! comes in as input (seconds since 1970, `f64`), data comes in as JSON values, and results go
 //! out as values. It builds for native targets and for `wasm32-unknown-unknown`.
 //!
-//! Two ways in:
+//! Three ways in:
 //!
-//! - the typed modules ([`usage`], [`plan`], [`identity`], [`limits`], [`pace`], [`record`],
-//!   [`headline`], [`reader`], [`status`]) over the domain types of [`model`];
-//! - [`eval`], one dispatcher `eval(op, json) -> json` with the contract's operation names
-//!   and output shapes. It is a thin layer over the typed modules and is the boundary the C
-//!   ABI and WASM builds expose.
+//! - the typed modules over the domain types of [`model`]: [`limits`], [`pace`], [`identity`],
+//!   [`headline`] and [`record`] are about any provider; [`claude`] holds what is Claude's
+//!   (its replies, plan facts, status page, and the reader);
+//! - [`host::eval`], one JSON dispatcher for a program that reads limits: the caller's clock
+//!   and source are required, and a reader is a handle whose state is a JSON snapshot;
+//! - [`contract::eval`], the 22 operations of cl_audit's language-neutral contract, with the
+//!   contract's fixed defaults. The 181 cases (`contract/cases/*.json`, run by
+//!   `tests/contract.rs`) drive this one.
 //!
-//! The rules are cl_audit's, ported at parity with its language-neutral contract cases
-//! (`contract/cases/*.json`, run by `tests/contract.rs`).
+//! The rules are cl_audit's, ported at parity with its contract.
 
+pub mod claude;
+pub mod contract;
 pub mod decimal;
-mod eval;
+mod error;
 pub mod headline;
+pub mod host;
 pub mod identity;
-pub mod json;
+pub(crate) mod json;
 pub mod limits;
 pub mod model;
+mod ops;
 pub mod pace;
-pub mod plan;
-pub mod reader;
 pub mod record;
-pub mod status;
 pub mod time;
-pub mod usage;
 
-pub use eval::{eval, Error, OPS};
-pub use model::{Credits, Provider, QuotaWindow, ScopedLimit, Seat, Usage, WindowState};
+pub use error::Error;
+pub use model::{Credits, Provider, QuotaWindow, ScopedLimit, Seat, Source, Usage, WindowState};
