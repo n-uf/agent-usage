@@ -11,12 +11,14 @@
 use crate::cache::{Cache, Policy, Served};
 use crate::cli::{self, AskConfig, Asked, End, Stop};
 use crate::client::{ClaudeClient, ClientConfig, Profile};
-use crate::clock::{Clock, FixedClock};
+use crate::clock::{Clock, ElapsedClock};
 use crate::credentials::{Credentials, SignIn};
 use crate::driver::{failure_of_state, state_of_failure};
 use crate::file::{self, Entry};
 use crate::locate;
+use crate::secret::Secret;
 use crate::transport::Transport;
+use agent_usage_model::identity;
 use agent_usage_model::model::{Credits, ScopedLimit, Usage};
 use agent_usage_model::reader::{Failure, Timing, OFFLINE};
 use serde_json::{json, Map, Value};
@@ -196,26 +198,55 @@ pub fn default_transport() -> Result<Box<dyn Transport>, WireError> {
     }
 }
 
+/// The backoff after one more busy answer (cl_audit's `backoff`): doubled, from the floor to the
+/// cap. `previous` is the caller's backoff so far (`0` for none).
+pub fn next_backoff(previous: f64) -> f64 {
+    let t = Timing::new(0.0, "");
+    (previous * 2.0).max(t.backoff_floor).min(t.backoff_cap)
+}
+
 /// One direct read of a profile's usage with the token the host's `creds` supplies:
 ///
 /// ```json
-/// { "now": 1800000000,            // required: seconds since 1970
+/// { "now": 1800000000,            // required: seconds since 1970, when the call is made
 ///   "timeoutSecs": 20, "userAgent": "usage-dock/0.1", "source": "Anthropic",
-///   "profile": true,              // also look up the account and plan (default true)
-///   "cache": { "dir": "/path", "key": "acct/org", "maxAge": 60, "attemptGap": 5,
-///              "lockWaitSecs": 30, "force": false } }
+///   "profile": false,             // also look up the account and plan (default false)
+///   "backoffSecs": 0,             // the caller's busy backoff so far (0: none)
+///   "cache": { "dir": "/path", "key": "acct/org", "account": "acct", "organization": "org",
+///              "maxAge": 60, "attemptGap": 5, "lockWaitSecs": 30, "force": false } }
 /// ```
 ///
-/// Result: `{"outcome": "ok" | "noSignIn" | "denied" | "unreadable" | <a failure kind>,
-/// "now", "signInKey", "usage", "failure", "profile", "fromCache", "cacheProblem"}`; absent
-/// parts are `null`. The token is used for the requests and dropped; it is in no result.
+/// `now` is when the call starts: the call's own time moves on from it by this process's
+/// monotonic clock, so a call that waited for a lock or the network still stamps what it
+/// writes with the time it really is.
+///
+/// **The cache** is looked at *before* the credential is read, so a fresh entry costs the host
+/// no keychain access: `key` must name the seat the credential belongs to (the host knows it;
+/// a profile that switches accounts must switch its key), and `account` and `organization`,
+/// when given, must equal the entry's `numbersAccount` and `numbersOrganization` for it to be
+/// served (and are written to the entry). An entry that says another account is read as no
+/// entry. The cache folder is the cache's own (see [`crate::cache`]).
+///
+/// Result: `{"outcome": "ok" | "noSignIn" | "denied" | "unreadable" | "busyElsewhere" | <a
+/// failure kind>, "now", "signInKey", "usage", "failure", "profile", "fromCache",
+/// "cacheProblem", "nextTry", "backoffSecs"}`; absent parts are `null`.
+///
+/// - `nextTry` is the earliest time to ask again after a busy answer (`null` otherwise) and
+///   `backoffSecs` the backoff to pass next time: doubled from 120 s to 600 s after a busy
+///   answer, `0` after numbers, otherwise as given.
+/// - `busyElsewhere`: another process held the cache lock for the whole wait; nothing was
+///   fetched and the credential was not read.
+/// - The profile is looked up only when asked for (`"profile": true`) and only when the usage
+///   read got an answer from the server (not offline, not a rejected sign-in).
+///
+/// The token is used for the requests and dropped; it is in no result.
 pub fn claude_read(
     req: &Value,
     creds: &dyn Credentials,
     transport: Option<Box<dyn Transport>>,
 ) -> Result<Value, WireError> {
     let m = object(req)?;
-    let now = required_number(m, "now")?;
+    let started = required_number(m, "now")?;
     let mut cfg = ClientConfig {
         timeout: seconds(m, "timeoutSecs", 20.0)?,
         ..ClientConfig::default()
@@ -226,7 +257,8 @@ pub fn claude_read(
     if let Some(s) = text(m, "source")? {
         cfg.endpoint_source = s.to_string();
     }
-    let want_profile = flag(m, "profile", true)?;
+    let want_profile = flag(m, "profile", false)?;
+    let backoff = number(m, "backoffSecs")?.unwrap_or(0.0).clamp(0.0, 3600.0);
     let cache_req = match m.get("cache") {
         None | Some(Value::Null) => None,
         Some(Value::Object(c)) => Some(c),
@@ -245,62 +277,190 @@ pub fn claude_read(
     };
     // everything asked of the request is checked before the credential is read
     let cache_args = match cache_req {
-        Some(c) => Some((
-            PathBuf::from(required_text(c, "dir")?),
-            required_text(c, "key")?.to_string(),
-            policy_of(c)?,
-        )),
+        Some(c) => Some(CacheArgs {
+            dir: PathBuf::from(required_text(c, "dir")?),
+            key: required_text(c, "key")?.to_string(),
+            account: text(c, "account")?.map(str::to_string),
+            organization: text(c, "organization")?.map(str::to_string),
+            policy: policy_of(c)?,
+        }),
         None => None,
     };
     let transport = match transport {
         Some(t) => t,
         None => default_transport()?,
     };
-    let clock = Arc::new(FixedClock(now));
+    let clock = Arc::new(ElapsedClock::starting_at(started));
     let client = ClaudeClient::new(transport, cfg).with_clock(clock.clone());
 
-    let sign_in = creds.sign_in();
-    let t = match sign_in {
-        SignIn::Token(t) => t,
-        SignIn::NotFound => return Ok(json!({"outcome": "noSignIn", "now": now})),
-        SignIn::Denied => return Ok(json!({"outcome": "denied", "now": now})),
-        SignIn::Unreadable => return Ok(json!({"outcome": "unreadable", "now": now})),
-    };
-    let key = t.key();
-    let token = t.token;
-
+    // the shared cache first: a good entry means no credential is read at all
     let mut cache_problem: Option<String> = None;
-    let mut from_cache = false;
-    let result: Result<Usage, Failure> = match cache_args {
-        None => client.fetch_usage(&token),
-        Some((dir, cache_key, policy)) => match Cache::open(&dir) {
-            Err(e) => {
-                cache_problem = Some(format!("cache folder: {e}"));
-                client.fetch_usage(&token)
-            }
-            Ok(cache) => {
-                let slot: RefCell<Option<Result<Usage, Failure>>> = RefCell::new(None);
-                let refreshed = cache.refresh_with(&cache_key, &policy, &*clock, || {
-                    let r = client.fetch_usage(&token);
-                    let made = entry_of(&r, &cache_key, now);
-                    *slot.borrow_mut() = Some(r);
-                    made
-                });
-                cache_problem = refreshed.problem.clone();
-                from_cache = refreshed.served == Served::Cache;
-                match slot.into_inner() {
-                    Some(r) => r,
-                    None => served(&refreshed.entry).unwrap_or_else(|| client.fetch_usage(&token)),
+    let cache = cache_args.as_ref().and_then(|a| match Cache::open(&a.dir) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            cache_problem = Some(format!("cache folder: {e}"));
+            None
+        }
+    });
+    let link = cache.as_ref().zip(cache_args.as_ref());
+    if let Some((cache, a)) = link {
+        if let Some(e) = cache.read(&a.key, clock.now()) {
+            if a.accepts(&e) && a.policy.serves(&e, clock.now()) {
+                if let Some(r) = served(&e) {
+                    return Ok(result_value(
+                        &clock,
+                        None,
+                        &r,
+                        None,
+                        true,
+                        cache_problem,
+                        backoff,
+                        e.record.next_try,
+                    ));
                 }
             }
-        },
-    };
-    let profile = want_profile
-        .then(|| client.look_up_profile(&token))
-        .flatten();
-    drop(token);
+        }
+    }
 
-    let (outcome, usage, failure) = match &result {
+    // The credential is read only when a fetch is really going to be made: never for an entry
+    // that is served, and, with a cache, only once the seat's lock is held (a process that
+    // finds the lock taken for the whole wait is `busyElsewhere` without asking the keychain).
+    let credential = || match creds.sign_in() {
+        SignIn::Token(t) => Ok((t.key(), t.token)),
+        SignIn::NotFound => Err("noSignIn"),
+        SignIn::Denied => Err("denied"),
+        SignIn::Unreadable => Err("unreadable"),
+    };
+    let no_sign_in = |word: &str| json!({"outcome": word, "now": clock.now()});
+
+    let mut from_cache = false;
+    let mut next_try = None;
+    // the token and the sign-in's key, kept for the profile look, then dropped
+    let kept: Option<(String, Secret)>;
+    let result: Result<Usage, Failure> = match link {
+        None => {
+            let (key, token) = match credential() {
+                Ok(c) => c,
+                Err(word) => return Ok(no_sign_in(word)),
+            };
+            let r = client.fetch_usage(&token);
+            kept = Some((key, token));
+            r
+        }
+        Some((cache, a)) => {
+            let slot: RefCell<Option<Result<Usage, Failure>>> = RefCell::new(None);
+            let token_slot: RefCell<Option<(String, Secret)>> = RefCell::new(None);
+            let missing: RefCell<Option<&'static str>> = RefCell::new(None);
+            let refreshed = cache.refresh_if(
+                &a.key,
+                &a.policy,
+                &*clock,
+                |e| a.accepts(e) && served(e).is_some(),
+                |previous| match credential() {
+                    Ok((key, token)) => {
+                        let r = client.fetch_usage(&token);
+                        let made = entry_of(&r, previous, &a.key, clock.now(), backoff, a);
+                        *slot.borrow_mut() = Some(r);
+                        *token_slot.borrow_mut() = Some((key, token));
+                        made
+                    }
+                    Err(word) => {
+                        // no sign-in is one process's own: nothing is written
+                        *missing.borrow_mut() = Some(word);
+                        (Entry::new(&a.key, "expired", None, clock.now()), false)
+                    }
+                },
+            );
+            if let Some(word) = missing.into_inner() {
+                return Ok(no_sign_in(word));
+            }
+            kept = token_slot.into_inner();
+            cache_problem = refreshed.problem.clone();
+            if refreshed.served == Served::Busy {
+                return Ok(json!({
+                    "outcome": "busyElsewhere",
+                    "now": clock.now(),
+                    "signInKey": Value::Null,
+                    "usage": Value::Null,
+                    "failure": Value::Null,
+                    "profile": Value::Null,
+                    "fromCache": false,
+                    "cacheProblem": opt(cache_problem),
+                    "nextTry": Value::Null,
+                    "backoffSecs": backoff,
+                }));
+            }
+            from_cache = refreshed.served == Served::Cache;
+            next_try = refreshed.entry.as_ref().and_then(|e| e.record.next_try);
+            match slot.into_inner() {
+                Some(r) => r,
+                // served: only entries `served` can read are accepted, so this is the read
+                None => refreshed
+                    .entry
+                    .as_ref()
+                    .and_then(served)
+                    .unwrap_or(Err(Failure::UnexpectedReply)),
+            }
+        }
+    };
+    // the profile: only when asked for, only with a token of ours, and not when the server was
+    // never reached or said no
+    let reached = !matches!(&result, Err(Failure::SignInRejected))
+        && !matches!(&result, Err(Failure::Network(w)) if w == OFFLINE);
+    let profile = kept
+        .as_ref()
+        .filter(|_| want_profile && reached)
+        .and_then(|(_, token)| client.look_up_profile(token));
+    let key = kept.as_ref().map(|(k, _)| k.clone());
+    drop(kept);
+
+    Ok(result_value(
+        &clock,
+        key.as_deref(),
+        &result,
+        profile.as_ref(),
+        from_cache,
+        cache_problem,
+        backoff,
+        next_try,
+    ))
+}
+
+struct CacheArgs {
+    dir: PathBuf,
+    key: String,
+    account: Option<String>,
+    organization: Option<String>,
+    policy: Policy,
+}
+
+impl CacheArgs {
+    /// The entry is for the account and organisation the request names (when it names any).
+    fn accepts(&self, e: &Entry) -> bool {
+        let Some(account) = &self.account else {
+            return true;
+        };
+        identity::same_account_id(Some(account), e.record.numbers_account.as_deref())
+            && identity::same_organization(
+                self.organization.as_deref(),
+                e.record.numbers_organization.as_deref(),
+            )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn result_value(
+    clock: &ElapsedClock,
+    sign_in_key: Option<&str>,
+    result: &Result<Usage, Failure>,
+    profile: Option<&Profile>,
+    from_cache: bool,
+    cache_problem: Option<String>,
+    backoff: f64,
+    shared_next_try: Option<f64>,
+) -> Value {
+    let now = clock.now();
+    let (outcome, usage, failure) = match result {
         Ok(u) => ("ok".to_string(), usage_value(u), Value::Null),
         Err(f) => {
             let v = failure_value(f);
@@ -311,28 +471,56 @@ pub fn claude_read(
             )
         }
     };
-    Ok(json!({
+    let busy = matches!(result, Err(Failure::RateLimited));
+    // after a busy answer the caller's backoff doubles, unless the answer was a shared one
+    // (another process already counted it)
+    let (next_backoff, next_try) = match (busy, from_cache) {
+        (true, false) => {
+            let b = next_backoff(backoff);
+            (b, Some(shared_next_try.unwrap_or(now + b)))
+        }
+        (true, true) => (backoff, shared_next_try),
+        (false, _) if result.is_ok() => (0.0, None),
+        (false, _) => (backoff, None),
+    };
+    json!({
         "outcome": outcome,
         "now": now,
-        "signInKey": key,
+        "signInKey": opt(sign_in_key),
         "usage": usage,
         "failure": failure,
-        "profile": profile.as_ref().map_or(Value::Null, profile_value),
+        "profile": profile.map_or(Value::Null, profile_value),
         "fromCache": from_cache,
         "cacheProblem": opt(cache_problem),
-    }))
+        "nextTry": epoch(next_try),
+        "backoffSecs": next_backoff,
+    })
 }
 
 /// The entry a read ends in for the others, and whether it is the seat's to share (a rejected
-/// sign-in is one process's own).
-fn entry_of(r: &Result<Usage, Failure>, key: &str, now: f64) -> (Entry, bool) {
+/// sign-in is one process's own). A busy or failed read keeps what the entry before it had:
+/// its numbers and when they were read, so the others still have something to show.
+fn entry_of(
+    r: &Result<Usage, Failure>,
+    previous: Option<&Entry>,
+    key: &str,
+    now: f64,
+    backoff: f64,
+    seat: &CacheArgs,
+) -> (Entry, bool) {
+    let stamp = |mut e: Entry| {
+        e.record.numbers_account = seat.account.clone();
+        e.record.numbers_organization = seat.account.as_ref().and(seat.organization.clone());
+        e
+    };
     match r {
-        Ok(u) => (Entry::new(key, "ok", Some(u), now), true),
+        Ok(u) => (stamp(Entry::new(key, "ok", Some(u), now)), true),
         Err(f) => match state_of_failure(f) {
             Some(state) => {
-                let mut e = Entry::new(key, state, None, now);
+                let carried = previous.filter(|p| seat.accepts(p)).and_then(Entry::usage);
+                let mut e = stamp(Entry::new(key, state, carried.as_ref(), now));
                 if *f == Failure::RateLimited {
-                    e.record.next_try = Some(now + Timing::new(0.0, "").backoff_floor);
+                    e.record.next_try = Some(now + next_backoff(backoff));
                 }
                 (e, true)
             }
@@ -421,7 +609,8 @@ pub fn claude_ask(req: &Value) -> Result<Value, WireError> {
         }
         Some(_) => return Err(WireError::bad_input("\"environment\" is not an object")),
     }
-    let clock: &dyn Clock = &FixedClock(now);
+    // `now` is when the call starts; the numbers are stamped when they are read
+    let clock: &dyn Clock = &ElapsedClock::starting_at(now);
     Ok(asked_value(&cli::ask(&cfg, clock)))
 }
 

@@ -136,13 +136,13 @@ fn a_young_good_entry_is_served_and_an_old_one_is_fetched_once() {
     clock.advance(30.0);
     let r = cache.refresh("main", &p, &*clock, fetch);
     assert_eq!(r.served, Served::Cache);
-    assert_eq!(r.entry.usage().unwrap().five_hour, Some(50.0));
+    assert_eq!(r.entry.unwrap().usage().unwrap().five_hour, Some(50.0));
     assert_eq!(fetches.load(Ordering::SeqCst), 1);
     clock.advance(40.0); // 70 s old: past max_age
     let r = cache.refresh("main", &p, &*clock, fetch);
     assert_eq!(r.served, Served::Fetched);
     assert_eq!(fetches.load(Ordering::SeqCst), 2);
-    assert_eq!(r.entry.key, "main");
+    assert_eq!(r.entry.unwrap().key, "main");
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn a_shared_backoff_is_honoured_unless_a_refresh_was_asked_for() {
     };
     let r = cache.refresh("main", &Policy::default(), &*clock, fetch);
     assert_eq!(r.served, Served::Cache);
-    assert_eq!(r.entry.record.state, "rateLimited");
+    assert_eq!(r.entry.unwrap().record.state, "rateLimited");
     assert_eq!(fetches.load(Ordering::SeqCst), 0);
     let r = cache.refresh("main", &Policy::forced(), &*clock, fetch);
     assert_eq!(r.served, Served::Fetched);
@@ -182,7 +182,7 @@ fn many_threads_asking_at_once_make_one_fetch() {
                     std::thread::sleep(Duration::from_millis(300));
                     good("main", NOW, 77.0)
                 });
-                assert_eq!(r.entry.usage().unwrap().five_hour, Some(77.0));
+                assert_eq!(r.entry.unwrap().usage().unwrap().five_hour, Some(77.0));
                 r.served
             })
         })
@@ -196,7 +196,7 @@ fn many_threads_asking_at_once_make_one_fetch() {
 }
 
 #[test]
-fn a_lock_held_too_long_means_a_fetch_for_oneself_and_nothing_shared() {
+fn a_lock_held_too_long_is_busy_elsewhere_and_nothing_is_fetched() {
     let dir = TempDir::new("cache-timeout");
     let cache = Cache::open(dir.path()).unwrap();
     let clock = FakeClock::new(NOW);
@@ -205,13 +205,193 @@ fn a_lock_held_too_long_means_a_fetch_for_oneself_and_nothing_shared() {
         lock_wait: Duration::from_millis(100),
         ..Policy::default()
     };
-    let r = cache.refresh("main", &p, &*clock, || good("main", NOW, 3.0));
-    assert_eq!(r.served, Served::FetchedUnshared);
+    let fetches = AtomicUsize::new(0);
+    let r = cache.refresh("main", &p, &*clock, || {
+        fetches.fetch_add(1, Ordering::SeqCst);
+        good("main", NOW, 3.0)
+    });
+    assert_eq!(r.served, Served::Busy);
+    assert!(r.entry.is_none());
     assert!(r.problem.unwrap().contains("lock"));
+    assert_eq!(
+        fetches.load(Ordering::SeqCst),
+        0,
+        "a second request was made"
+    );
     assert!(
         cache.read("main", NOW).is_none(),
         "nothing was written without the lock"
     );
+}
+
+#[test]
+fn a_failed_read_is_given_the_entry_that_was_there() {
+    let dir = TempDir::new("cache-previous");
+    let cache = Cache::open(dir.path()).unwrap();
+    let clock = FakeClock::new(NOW);
+    cache.write(&good("main", NOW - 100.0, 33.0)).unwrap();
+    let r = cache.refresh_with("main", &Policy::default(), &*clock, |previous| {
+        let numbers = previous.and_then(Entry::usage);
+        (
+            Entry::new("main", "rateLimited", numbers.as_ref(), NOW),
+            true,
+        )
+    });
+    assert_eq!(r.served, Served::Fetched);
+    let e = cache.read("main", NOW).unwrap();
+    assert_eq!(e.record.state, "rateLimited");
+    assert_eq!(
+        e.record.five_hour,
+        Some(33.0),
+        "the numbers are carried over"
+    );
+    assert_eq!(
+        e.record.updated_at,
+        Some(NOW - 100.0),
+        "and when they were read"
+    );
+}
+
+#[test]
+fn refresh_if_serves_only_what_the_caller_accepts() {
+    let dir = TempDir::new("cache-accept");
+    let cache = Cache::open(dir.path()).unwrap();
+    let clock = FakeClock::new(NOW);
+    let mut other = good("main", NOW, 10.0);
+    other.record.numbers_account = Some("acct-1".into());
+    cache.write(&other).unwrap();
+    let p = Policy::default();
+    let fetch = |_: Option<&Entry>| (good("main", NOW, 20.0), true);
+    let r = cache.refresh_if("main", &p, &*clock, |_| false, fetch);
+    assert_eq!(r.served, Served::Fetched);
+    let r = cache.refresh_if("main", &p, &*clock, |_| true, fetch);
+    assert_eq!(r.served, Served::Cache);
+}
+
+#[test]
+fn a_backoff_far_in_the_future_is_not_believed() {
+    let mut e = Entry::new("main", "rateLimited", None, NOW - 100.0);
+    let p = Policy::default();
+    e.record.next_try = Some(NOW + 300.0);
+    assert!(p.serves(&e, NOW));
+    e.record.next_try = Some(NOW + 601.0);
+    assert!(
+        !p.serves(&e, NOW),
+        "a wrong clock must not silence the reader"
+    );
+}
+
+#[test]
+fn an_entry_a_few_seconds_from_the_future_counts_as_written_now() {
+    let p = Policy::default();
+    let mut e = good("main", NOW + 3.0, 5.0);
+    e.written_at = NOW + 3.0;
+    assert!(p.serves(&e, NOW));
+    let mut far = good("main", NOW + 60.0, 5.0);
+    far.written_at = NOW + 60.0;
+    assert!(!p.serves(&far, NOW));
+}
+
+#[test]
+fn an_entry_filed_under_another_key_is_not_read() {
+    let dir = TempDir::new("cache-key");
+    let cache = Cache::open(dir.path()).unwrap();
+    cache.write(&good("work", NOW, 5.0)).unwrap();
+    // a file for "main" that says it belongs to "work" (copied, or renamed by hand)
+    std::fs::copy(cache.path("work").unwrap(), cache.path("main").unwrap()).unwrap();
+    assert!(cache.read("work", NOW).is_some());
+    assert!(cache.read("main", NOW).is_none());
+}
+
+#[test]
+fn a_file_that_is_not_a_cache_entry_or_is_a_newer_ones_is_never_replaced() {
+    let dir = TempDir::new("cache-foreign");
+    let cache = Cache::open(dir.path()).unwrap();
+    let path = cache.path("main").unwrap();
+    // another tool's status record: JSON, no `cache` object
+    std::fs::write(&path, r#"{"state":"ok","updatedAt":1800000000,"weekly":3}"#).unwrap();
+    let err = cache.write(&good("main", NOW, 1.0)).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("\"weekly\":3"));
+    // a newer version's entry
+    std::fs::write(
+        &path,
+        r#"{"state":"ok","cache":{"version":2,"key":"main","writtenAt":1800000000}}"#,
+    )
+    .unwrap();
+    assert!(cache.write(&good("main", NOW, 1.0)).is_err());
+    assert!(std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("\"version\":2"));
+    // our own, or nothing readable at all, is replaced
+    std::fs::write(&path, "not json").unwrap();
+    cache.write(&good("main", NOW, 1.0)).unwrap();
+    cache.write(&good("main", NOW + 1.0, 2.0)).unwrap();
+    assert_eq!(cache.read("main", NOW).unwrap().record.five_hour, Some(2.0));
+}
+
+#[test]
+fn the_folder_must_be_a_plain_folder_of_ours_that_others_cannot_write_to() {
+    let dir = TempDir::new("cache-folder");
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(Cache::open(&real).is_ok());
+    // a link to it
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert_eq!(
+        Cache::open(&link).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    // writable by the group or by others
+    for mode in [0o770, 0o707, 0o777] {
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(
+            Cache::open(&real).unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "mode {mode:o}"
+        );
+    }
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(Cache::open(&real).is_ok());
+}
+
+#[test]
+fn a_link_in_place_of_an_entry_or_a_lock_is_not_followed() {
+    let dir = TempDir::new("cache-links");
+    let cache = Cache::open(dir.path().join("c")).unwrap();
+    let target = dir.path().join("elsewhere.json");
+    std::fs::write(
+        &target,
+        r#"{"state":"ok","cache":{"version":1,"key":"main","writtenAt":1800000000}}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&target, cache.path("main").unwrap()).unwrap();
+    assert!(cache.read("main", NOW).is_none(), "a link was read through");
+    std::os::unix::fs::symlink(&target, cache.dir().join("main.lock")).unwrap();
+    assert!(cache.lock("main", Duration::from_millis(50)).is_err());
+}
+
+#[test]
+fn a_temporary_file_left_by_a_dead_writer_is_cleaned_up_but_a_fresh_one_is_not() {
+    let dir = TempDir::new("cache-tmp");
+    let old = dir.path().join(".tmp.99999.0");
+    let fresh = dir.path().join(".tmp.99999.1");
+    std::fs::write(&old, "x").unwrap();
+    std::fs::write(&fresh, "x").unwrap();
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    Cache::open(dir.path()).unwrap();
+    assert!(!old.exists());
+    assert!(fresh.exists(), "a writer may be at work");
 }
 
 #[test]
@@ -226,7 +406,7 @@ fn an_unwritable_folder_still_gets_its_numbers() {
         good("main", NOW, 4.0)
     });
     std::fs::set_permissions(cache.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(r.entry.usage().unwrap().five_hour, Some(4.0));
+    assert_eq!(r.entry.unwrap().usage().unwrap().five_hour, Some(4.0));
     assert_eq!(r.served, Served::FetchedUnshared);
     assert!(r.problem.unwrap().contains("write"));
 }
@@ -260,7 +440,7 @@ fn child_process() {
             println!(
                 "RESULT {:?} {:?}",
                 r.served,
-                r.entry.usage().unwrap().five_hour
+                r.entry.unwrap().usage().unwrap().five_hour
             );
         }
         "hold" => {

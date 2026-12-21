@@ -18,21 +18,40 @@
 //!   the lock (the kernel does), so no lock goes stale.
 //! - **A backoff is shared.** An entry written after a busy answer carries `nextTry`; every
 //!   process honours it (unless a refresh was asked for) instead of asking again.
-//! - Files are `0600`, the directory `0700`. No token is ever written.
+//! - **A lock that cannot be had is "busy elsewhere".** When another process holds the key's
+//!   lock for the whole wait, [`Cache::refresh`] does not fetch on its own (that would be the
+//!   duplicate request the lock exists to prevent): it serves what an entry says if one has
+//!   appeared, else answers [`Served::Busy`].
+//! - Files are `0600`, the directory `0700`. No token is ever written. The directory must be
+//!   the host's own and nobody else's to write to: [`Cache::open`] refuses one that is a link,
+//!   is not ours or is writable by group or others. Files are opened with `O_NOFOLLOW`.
+//! - **The folder is the cache's alone**: give it a folder of its own, never the folder an
+//!   other tool reads usage files from (cl_audit's widget reads `usage-n-uf/status`, and that
+//!   folder stays what its widget reads: its files are never the cache's to replace). A write
+//!   refuses to replace a file that holds JSON without a `cache` object, and a file of a newer
+//!   `cache.version` than this build's.
 
 use crate::clock::Clock;
 use crate::file::{self, Entry};
 use crate::lock::FileLock;
+use crate::process::effective_uid;
 use crate::sha256::sha256_hex;
 use std::fs::{self, DirBuilder};
-use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Entries larger than this are not read (a real one is under 2 KB).
 const MAX_ENTRY_BYTES: u64 = 256 * 1024;
+
+/// A temporary file older than this is a leftover of a process that died mid-write.
+const STALE_TMP: Duration = Duration::from_secs(600);
+
+/// A clock a little ahead of another process's is not a reason to refetch: an entry up to this
+/// many seconds "from the future" counts as written now.
+pub const CLOCK_SKEW: f64 = 5.0;
 
 /// When an entry is good enough to serve instead of asking again.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +63,11 @@ pub struct Policy {
     pub attempt_gap: f64,
     /// An entry whose `nextTry` is still ahead is served (the shared backoff).
     pub honour_next_try: bool,
-    /// How long to wait for another process's refresh before fetching without the cache.
+    /// A `nextTry` further ahead than this is not believed (a wrong clock, or a file from
+    /// another machine, would otherwise silence every reader): the reader's own cap on a busy
+    /// wait (`Timing::busy_wait_cap`, 600 s).
+    pub busy_wait_cap: f64,
+    /// How long to wait for another process's refresh before answering "busy elsewhere".
     pub lock_wait: Duration,
 }
 
@@ -54,6 +77,7 @@ impl Default for Policy {
             max_age: 60.0,
             attempt_gap: 5.0,
             honour_next_try: true,
+            busy_wait_cap: 600.0,
             lock_wait: Duration::from_secs(30),
         }
     }
@@ -71,15 +95,17 @@ impl Policy {
         }
     }
 
-    /// The entry may be served at `now`.
+    /// The entry may be served at `now`. A small negative age (another process's clock a few
+    /// seconds ahead, up to [`CLOCK_SKEW`]) counts as zero; a larger one is not trusted.
     pub fn serves(&self, e: &Entry, now: f64) -> bool {
-        let age = |t: f64| now - t;
-        let good_and_young = e.is_ok()
+        let young = |t: f64, limit: f64| (-CLOCK_SKEW..limit).contains(&(now - t));
+        let good_and_young =
+            e.is_ok() && e.record.updated_at.is_some_and(|t| young(t, self.max_age));
+        let waiting = self.honour_next_try
             && e.record
-                .updated_at
-                .is_some_and(|t| (0.0..self.max_age).contains(&age(t)));
-        let waiting = self.honour_next_try && e.record.next_try.is_some_and(|t| t > now);
-        let just_tried = (0.0..self.attempt_gap).contains(&age(e.written_at));
+                .next_try
+                .is_some_and(|t| t > now && t - now <= self.busy_wait_cap);
+        let just_tried = young(e.written_at, self.attempt_gap);
         good_and_young || waiting || just_tried
     }
 }
@@ -91,16 +117,22 @@ pub enum Served {
     Cache,
     /// This call fetched, and wrote the entry.
     Fetched,
-    /// This call fetched but could not take the lock or write the file: nothing was shared.
+    /// This call fetched but could not write the file: the numbers are its own, nothing was
+    /// shared.
     FetchedUnshared,
+    /// Another process held the key's lock for the whole wait and no usable entry appeared:
+    /// nothing was fetched (a second request would be the duplicate the lock prevents). Ask
+    /// again later.
+    Busy,
 }
 
 /// What [`Cache::refresh`] returns.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refreshed {
-    pub entry: Entry,
+    /// What was served or fetched; `None` only for [`Served::Busy`].
+    pub entry: Option<Entry>,
     pub served: Served,
-    /// Why the entry was not written, when it was fetched and not shared.
+    /// Why the entry was not written (or the lock not had), when it was not shared.
     pub problem: Option<String>,
 }
 
@@ -113,11 +145,54 @@ pub struct Cache {
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Cache {
-    /// The cache in `dir` (made, owner-only, when absent).
+    /// The cache in `dir` (made, owner-only, when absent). The folder must be a plain folder
+    /// (not a link) that this process's user owns and that neither group nor others can write
+    /// to: otherwise `PermissionDenied`. Temporary files a process left behind when it died
+    /// mid-write are removed.
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Cache> {
         let dir = dir.into();
         DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-        Ok(Cache { dir })
+        let meta = fs::symlink_metadata(&dir)?;
+        let refuse = |why: &str| {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                why.to_string(),
+            ))
+        };
+        if !meta.file_type().is_dir() {
+            return refuse("the cache folder is a link or not a folder");
+        }
+        if meta.uid() != effective_uid() {
+            return refuse("the cache folder belongs to another user");
+        }
+        if meta.mode() & 0o022 != 0 {
+            return refuse("the cache folder can be written to by others");
+        }
+        let cache = Cache { dir };
+        cache.remove_stale_temporaries();
+        Ok(cache)
+    }
+
+    /// Removes `.tmp.*` files older than [`STALE_TMP`] (a write takes milliseconds).
+    fn remove_stale_temporaries(&self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let name = e.file_name();
+            if !name.to_string_lossy().starts_with(".tmp.") {
+                continue;
+            }
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| SystemTime::now().duration_since(t).ok())
+                .is_some_and(|age| age > STALE_TMP);
+            if old {
+                let _ = fs::remove_file(e.path());
+            }
+        }
     }
 
     /// The directory.
@@ -169,23 +244,42 @@ impl Cache {
         Ok(self.dir.join(format!("{}.lock", Self::stem(key)?)))
     }
 
-    /// The entry for `key`, or `None` (none yet, unreadable, another version). Takes no lock.
+    /// The entry for `key`, or `None` (none yet, unreadable, another version, not a regular
+    /// file, or one that says it is filed under another key). Takes no lock.
     pub fn read(&self, key: &str, now: f64) -> Option<Entry> {
-        let path = self.path(key).ok()?;
-        let meta = fs::metadata(&path).ok()?;
-        if meta.len() > MAX_ENTRY_BYTES {
-            return None;
-        }
-        let bytes = fs::read(&path).ok()?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        file::decode(&value, now)
+        let value = read_json(&self.path(key).ok()?)?;
+        let entry = file::decode(&value, now)?;
+        (entry.key == key).then_some(entry)
     }
 
     /// Writes the entry atomically: a temporary file next to it, flushed, renamed over it.
     /// Readers see the old entry or this one. Call with the key's lock held when other
     /// processes may refresh.
+    ///
+    /// Refuses (`PermissionDenied`) to replace a file that is not a cache entry of this
+    /// version or an older one: JSON without a `cache` object (another tool's file), or an
+    /// entry of a newer `cache.version` (a newer build's, which this one cannot read and
+    /// must not erase).
     pub fn write(&self, entry: &Entry) -> io::Result<()> {
         let path = self.path(&entry.key)?;
+        if let Some(existing) = read_json(&path) {
+            match existing.get("cache") {
+                Some(c) if c.is_object() => {
+                    if c.get("version").and_then(serde_json::Value::as_u64) > Some(file::VERSION) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "the entry is a newer version's; not replaced",
+                        ));
+                    }
+                }
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "the file is not a cache entry (no `cache` object); not replaced",
+                    ))
+                }
+            }
+        }
         let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(format!(".tmp.{}.{n}", std::process::id()));
         let result = (|| {
@@ -229,11 +323,13 @@ impl Cache {
     where
         F: FnOnce() -> Entry,
     {
-        self.refresh_with(key, policy, clock, || (fetch(), true))
+        self.refresh_with(key, policy, clock, |_| (fetch(), true))
     }
 
-    /// Like [`Cache::refresh`], but `fetch` also says whether what it read is the seat's to
-    /// share: a rejected sign-in, say, is one process's own and is returned but not written.
+    /// Like [`Cache::refresh`], but `fetch` is given the entry that was there (read under the
+    /// lock, for the numbers a failed read carries over) and also says whether what it read is
+    /// the seat's to share: a rejected sign-in, say, is one process's own and is returned but
+    /// not written. The lock is released before this returns.
     pub fn refresh_with<F>(
         &self,
         key: &str,
@@ -242,24 +338,36 @@ impl Cache {
         fetch: F,
     ) -> Refreshed
     where
-        F: FnOnce() -> (Entry, bool),
+        F: FnOnce(Option<&Entry>) -> (Entry, bool),
+    {
+        self.refresh_if(key, policy, clock, |_| true, fetch)
+    }
+
+    /// Like [`Cache::refresh_with`], with `acceptable`: an entry is served only when it is
+    /// good enough under `policy` **and** `acceptable` says so (the caller's own checks: that
+    /// the entry's account is the one asked for, that it is newer than what the caller holds).
+    pub fn refresh_if<F>(
+        &self,
+        key: &str,
+        policy: &Policy,
+        clock: &dyn Clock,
+        acceptable: impl Fn(&Entry) -> bool,
+        fetch: F,
+    ) -> Refreshed
+    where
+        F: FnOnce(Option<&Entry>) -> (Entry, bool),
     {
         let serve = |entry: Entry| Refreshed {
-            entry,
+            entry: Some(entry),
             served: Served::Cache,
             problem: None,
         };
-        let serves = |e: &Entry| policy.serves(e, clock.now());
+        let serves = |e: &Entry| acceptable(e) && policy.serves(e, clock.now());
         if let Some(e) = self.read(key, clock.now()) {
             if serves(&e) {
                 return serve(e);
             }
         }
-        let stamp = |mut entry: Entry| {
-            entry.key = key.to_string();
-            entry.written_at = clock.now();
-            entry
-        };
         let guard = match self.lock(key, policy.lock_wait) {
             Ok(g) => g,
             Err(e) => {
@@ -269,21 +377,24 @@ impl Cache {
                         return serve(e2);
                     }
                 }
+                // someone else is reading it: a second request is not ours to make
                 return Refreshed {
-                    entry: stamp(fetch().0),
-                    served: Served::FetchedUnshared,
+                    entry: None,
+                    served: Served::Busy,
                     problem: Some(format!("cache lock: {e}")),
                 };
             }
         };
         // the process that held the lock has probably refreshed it
-        if let Some(e) = self.read(key, clock.now()) {
-            if serves(&e) {
-                return serve(e);
+        let previous = self.read(key, clock.now());
+        if let Some(e) = &previous {
+            if serves(e) {
+                return serve(e.clone());
             }
         }
-        let (entry, share) = fetch();
-        let entry = stamp(entry);
+        let (mut entry, share) = fetch(previous.as_ref());
+        entry.key = key.to_string();
+        entry.written_at = clock.now();
         let problem = if share {
             self.write(&entry)
                 .err()
@@ -293,7 +404,7 @@ impl Cache {
         };
         drop(guard);
         Refreshed {
-            entry,
+            entry: Some(entry),
             served: if share && problem.is_none() {
                 Served::Fetched
             } else {
@@ -302,6 +413,22 @@ impl Cache {
             problem,
         }
     }
+}
+
+/// A file's JSON: opened without following a link, a regular file of a sane size, parsed.
+fn read_json(path: &Path) -> Option<serde_json::Value> {
+    let mut f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let meta = f.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_ENTRY_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    f.read_to_end(&mut bytes).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 #[cfg(test)]

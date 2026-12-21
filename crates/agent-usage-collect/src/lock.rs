@@ -4,7 +4,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::OpenOptionsExt; // `mode`, `custom_flags`
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::thread::sleep;
@@ -19,13 +19,15 @@ pub struct FileLock {
 
 impl FileLock {
     /// Takes the lock on `path` (made, owner-only, when absent), waiting up to `wait`.
-    /// `ErrorKind::TimedOut` when someone else holds it for that long.
+    /// `ErrorKind::TimedOut` when someone else holds it for that long. A path that is a
+    /// symbolic link is refused (`O_NOFOLLOW`).
     pub fn acquire(path: &Path, wait: Duration) -> io::Result<FileLock> {
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(path)?;
         let started = Instant::now();
         loop {

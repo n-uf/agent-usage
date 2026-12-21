@@ -325,3 +325,9 @@ pub fn no_sigpipe(fd: RawFd) {
         }
     }
 }
+
+/// The effective user id of this process (a folder shared through the cache must be ours).
+pub fn effective_uid() -> u32 {
+    // SAFETY: `geteuid` has no failure mode and touches no memory.
+    unsafe { libc::geteuid() }
+}

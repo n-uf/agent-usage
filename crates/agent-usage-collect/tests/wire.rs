@@ -16,10 +16,12 @@ fn read(req: Value, t: &FakeTransport, c: &std::sync::Arc<FakeCredentials>) -> V
 fn a_read_returns_numbers_account_and_plan_and_no_token() {
     let t = FakeTransport::new();
     let c = FakeCredentials::token("sk-sample-token-not-real");
-    let v = read(json!({"now": NOW}), &t, &c);
+    let v = read(json!({"now": NOW, "profile": true}), &t, &c);
     assert_eq!(v["outcome"], "ok");
     assert_eq!(v["usage"]["fiveHour"], 41.0);
-    assert_eq!(v["usage"]["fetchedAt"], NOW);
+    // stamped when it was read: the call's `now`, moved on by what the call took
+    let at = v["usage"]["fetchedAt"].as_f64().unwrap();
+    assert!((NOW..NOW + 2.0).contains(&at), "{at}");
     assert_eq!(v["usage"]["source"], "Anthropic");
     assert_eq!(v["profile"]["email"], "ann@example.com");
     assert_eq!(v["profile"]["organizationName"], "Side Lab");
@@ -29,12 +31,32 @@ fn a_read_returns_numbers_account_and_plan_and_no_token() {
 }
 
 #[test]
-fn the_profile_can_be_left_out() {
+fn the_profile_is_looked_up_only_when_asked_for_and_the_server_was_reached() {
     let t = FakeTransport::new();
     let c = FakeCredentials::token("t");
-    let v = read(json!({"now": NOW, "profile": false}), &t, &c);
-    assert_eq!(t.count("profile"), 0);
+    let v = read(json!({"now": NOW}), &t, &c);
+    assert_eq!(t.count("profile"), 0, "no profile look unless asked for");
     assert!(v["profile"].is_null());
+    // offline and a rejected sign-in: the server was never reached or said no, so no more asks
+    for failure in ["offline", "401"] {
+        let t = FakeTransport::new();
+        match failure {
+            "offline" => {
+                t.fail("usage", agent_usage_collect::TransportError::Offline);
+            }
+            _ => {
+                t.reply("usage", 401, "{}");
+            }
+        }
+        let v = read(json!({"now": NOW, "profile": true}), &t, &c);
+        assert_ne!(v["outcome"], "ok");
+        assert_eq!(t.count("profile"), 0, "{failure}");
+    }
+    // a busy or odd answer still looks (the server is there)
+    let t = FakeTransport::new();
+    t.reply("usage", 500, "");
+    read(json!({"now": NOW, "profile": true}), &t, &c);
+    assert_eq!(t.count("profile"), 1);
 }
 
 #[test]
@@ -150,22 +172,205 @@ fn a_busy_answer_is_shared_with_the_floor_of_the_backoff() {
     t.reply("usage", 429, "{}");
     let c = FakeCredentials::token("t");
     let cache = json!({"dir": dir.path(), "key": "k"});
-    read(
-        json!({"now": NOW, "profile": false, "cache": cache}),
-        &t,
-        &c,
-    );
+    let first = read(json!({"now": NOW, "cache": cache}), &t, &c);
+    // (the call's own time moves on from `now`, so a time is "about" now plus the backoff)
+    let near = |v: &Value, t: f64| (v.as_f64().unwrap() - t).abs() < 2.0;
     let e = cache_read(&json!({"dir": dir.path(), "key": "k", "now": NOW})).unwrap();
     assert_eq!(e["entry"]["state"], "rateLimited");
-    assert_eq!(e["entry"]["nextTry"], NOW + 120.0);
+    assert!(near(&e["entry"]["nextTry"], NOW + 120.0));
+    // the caller gets the time to ask again and the backoff to pass next time
+    assert!(near(&first["nextTry"], NOW + 120.0));
+    assert_eq!(first["backoffSecs"], 120.0);
     let v = read(
-        json!({"now": NOW + 30.0, "profile": false, "cache": cache}),
+        json!({"now": NOW + 30.0, "cache": cache, "backoffSecs": 120}),
         &t,
         &c,
     );
     assert_eq!(v["outcome"], "busy");
     assert_eq!(v["fromCache"], true);
+    assert!(near(&v["nextTry"], NOW + 120.0), "the shared time stands");
+    assert_eq!(
+        v["backoffSecs"], 120.0,
+        "another process's answer is not counted again"
+    );
     assert_eq!(t.count("usage"), 1);
+}
+
+#[test]
+fn the_callers_backoff_doubles_to_the_cap_and_a_good_read_resets_it() {
+    let c = FakeCredentials::token("t");
+    for (before, after) in [
+        (0.0, 120.0),
+        (120.0, 240.0),
+        (240.0, 480.0),
+        (480.0, 600.0),
+        (600.0, 600.0),
+    ] {
+        let t = FakeTransport::new();
+        t.reply("usage", 429, "{}");
+        let v = read(json!({"now": NOW, "backoffSecs": before}), &t, &c);
+        assert_eq!(v["backoffSecs"], after, "from {before}");
+        let next = v["nextTry"].as_f64().unwrap();
+        assert!((next - (NOW + after)).abs() < 2.0);
+    }
+    let t = FakeTransport::new();
+    let v = read(json!({"now": NOW, "backoffSecs": 480}), &t, &c);
+    assert_eq!(v["backoffSecs"], 0.0);
+    assert!(v["nextTry"].is_null());
+    // another failure leaves it as it was
+    let t = FakeTransport::new();
+    t.reply("usage", 500, "");
+    let v = read(json!({"now": NOW, "backoffSecs": 240}), &t, &c);
+    assert_eq!(v["backoffSecs"], 240.0);
+}
+
+#[test]
+fn a_fresh_entry_is_served_before_the_credential_is_read() {
+    let dir = TempDir::new("wire-nocred");
+    let t = FakeTransport::new();
+    let c = FakeCredentials::token("t");
+    let cache = json!({"dir": dir.path(), "key": "acct-1/org-1"});
+    read(json!({"now": NOW, "cache": cache}), &t, &c);
+    assert_eq!(c.reads.load(Ordering::SeqCst), 1);
+    let v = read(json!({"now": NOW + 5.0, "cache": cache}), &t, &c);
+    assert_eq!(v["fromCache"], true);
+    assert_eq!(v["usage"]["fiveHour"], 41.0);
+    assert_eq!(
+        c.reads.load(Ordering::SeqCst),
+        1,
+        "the keychain was not asked again"
+    );
+}
+
+#[test]
+fn an_entry_of_another_account_is_not_served() {
+    let dir = TempDir::new("wire-seat");
+    let t = FakeTransport::new();
+    let c = FakeCredentials::token("t");
+    let seat = |account: &str, org: &str| json!({"dir": dir.path(), "key": "profile-work", "account": account, "organization": org});
+    read(
+        json!({"now": NOW, "cache": seat("acct-1", "org-1")}),
+        &t,
+        &c,
+    );
+    assert_eq!(t.count("usage"), 1);
+    // the same profile folder, now signed in to another account: its numbers are not ours
+    let v = read(
+        json!({"now": NOW + 5.0, "cache": seat("acct-2", "org-2")}),
+        &t,
+        &c,
+    );
+    assert_eq!(v["fromCache"], false);
+    assert_eq!(t.count("usage"), 2);
+    // the same account in other letters is the same account
+    let v = read(
+        json!({"now": NOW + 6.0, "cache": seat("ACCT-2", "ORG-2")}),
+        &t,
+        &c,
+    );
+    assert_eq!(v["fromCache"], true);
+    // and the other organisation of an account is another seat
+    let v = read(
+        json!({"now": NOW + 7.0, "cache": seat("acct-2", "org-9")}),
+        &t,
+        &c,
+    );
+    assert_eq!(v["fromCache"], false);
+    let e =
+        cache_read(&json!({"dir": dir.path(), "key": "profile-work", "now": NOW + 8.0})).unwrap();
+    assert_eq!(e["entry"]["numbersAccount"], "acct-2");
+    assert_eq!(e["entry"]["numbersOrganization"], "org-9");
+}
+
+#[test]
+fn a_failed_read_keeps_the_numbers_and_the_time_of_the_entry_before_it() {
+    let dir = TempDir::new("wire-carry");
+    let t = FakeTransport::new();
+    let c = FakeCredentials::token("t");
+    let cache = json!({"dir": dir.path(), "key": "k"});
+    read(json!({"now": NOW, "cache": cache}), &t, &c);
+    t.reply("usage", 429, "{}");
+    let forced = json!({"dir": dir.path(), "key": "k", "force": true});
+    let v = read(json!({"now": NOW + 100.0, "cache": forced}), &t, &c);
+    assert_eq!(v["outcome"], "busy");
+    let e = cache_read(&json!({"dir": dir.path(), "key": "k", "now": NOW + 101.0})).unwrap();
+    assert_eq!(e["entry"]["state"], "rateLimited");
+    assert_eq!(e["entry"]["fiveHour"], 41.0, "the numbers are carried over");
+    assert!(
+        (e["entry"]["updatedAt"].as_f64().unwrap() - NOW).abs() < 2.0,
+        "with the time they were read"
+    );
+}
+
+#[test]
+fn a_lock_held_elsewhere_for_the_whole_wait_is_busy_elsewhere_and_costs_nothing() {
+    let dir = TempDir::new("wire-lock");
+    let t = FakeTransport::new();
+    let c = FakeCredentials::token("t");
+    let cache = agent_usage_collect::Cache::open(dir.path()).unwrap();
+    let _held = cache.lock("k", std::time::Duration::from_secs(1)).unwrap();
+    let v = read(
+        json!({"now": NOW, "cache": {"dir": dir.path(), "key": "k", "lockWaitSecs": 0.1}, "backoffSecs": 120}),
+        &t,
+        &c,
+    );
+    assert_eq!(v["outcome"], "busyElsewhere");
+    assert!(v["usage"].is_null());
+    assert_eq!(v["backoffSecs"], 120.0);
+    assert_eq!(c.reads.load(Ordering::SeqCst), 0, "no credential was read");
+    assert!(t.seen.lock().unwrap().is_empty(), "no request was made");
+}
+
+#[test]
+fn two_processes_with_clocks_a_fraction_apart_make_one_request() {
+    // the second one's clock is behind the first's: its `now` is earlier than the time the
+    // first wrote ("written at" moves on while it works), which once made the entry look like
+    // it came from the future and be fetched again
+    let dir = TempDir::new("wire-skew");
+    let usage_requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call = |now: f64, start_after_ms: u64| {
+        let (path, counter) = (dir.path().to_path_buf(), usage_requests.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(start_after_ms));
+            let t = SlowTransport(FakeTransport::new(), counter);
+            let c = FakeCredentials::token("t");
+            claude_read(
+                &json!({"now": now, "cache": {"dir": path, "key": "k"}}),
+                &*c.boxed(),
+                Some(Box::new(t)),
+            )
+            .unwrap()
+        })
+    };
+    let a = call(NOW + 0.2, 0);
+    let b = call(NOW, 100);
+    let (a, b) = (a.join().unwrap(), b.join().unwrap());
+    assert_eq!(usage_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(a["outcome"], "ok");
+    assert_eq!(b["outcome"], "ok");
+    assert_eq!(
+        [&a, &b].iter().filter(|v| v["fromCache"] == true).count(),
+        1
+    );
+}
+
+/// A transport whose usage answer takes a while, counting usage requests.
+struct SlowTransport(
+    FakeTransport,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+);
+
+impl agent_usage_collect::Transport for SlowTransport {
+    fn get(
+        &self,
+        req: &agent_usage_collect::HttpRequest,
+    ) -> Result<agent_usage_collect::HttpResponse, agent_usage_collect::TransportError> {
+        if req.url.ends_with("/usage") {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+        self.0.get(req)
+    }
 }
 
 #[test]
