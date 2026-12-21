@@ -5,6 +5,9 @@
 //!
 //! What was not ported, and why, is listed in `docs/model.md` ("The reader port").
 
+// (`== []` reads as the Swift checks do: "these actions, none")
+#![allow(clippy::comparison_to_empty)]
+
 use agent_usage_model::claude::plan::{PlanFacts, PlanVerdict};
 use agent_usage_model::claude::reader::{
     carry_credits, Action, Belongs, Clue, Event, Failure, FetchState, ReaderMachine, Request,
