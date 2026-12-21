@@ -16,6 +16,9 @@ guard let reader = au_reader_new("{\"firstFetch\": 1800000000}", &readerError), 
 guard let h = au_reader_handle(reader, "{\"event\": \"tick\", \"now\": 1800000000, \"statusLine\": null, \"folderThere\": true}") else { fail("au_reader_handle NULL") }
 let step = String(cString: h); au_free(h)
 guard step.contains("\"action\":\"readSignIn\"") else { fail("reader tick: \(step)") }
+guard let v = au_reader_view(reader, 1800000001) else { fail("au_reader_view NULL") }
+let view = String(cString: v); au_free(v)
+guard view.contains("\"stateKind\":\"idle\""), view.contains("\"inFlight\":true") else { fail("reader view: \(view)") }
 au_reader_free(reader)
 
 // ---- the reference transport: the host's own URLSession ---------------------------------------

@@ -79,7 +79,18 @@ int main(void) {
     CHECK(r && strstr(r, "\"action\":\"readSignIn\"") != NULL, "a first tick asks for the sign-in");
     printf("reader.handle(tick) -> %s\n", r);
     au_free(r);
+    r = au_reader_view(reader, 1800000001.0);
+    CHECK(r && strstr(r, "\"stateKind\":\"idle\"") != NULL && strstr(r, "\"inFlight\":true") != NULL,
+          "the view says a read is under way");
+    printf("reader.view -> %s\n", r);
+    au_free(r);
     char *snap = au_reader_snapshot(reader);
+    AuReader *resumed = au_reader_resume(snap, &err);
+    CHECK(resumed != NULL && err == NULL, "au_reader_resume");
+    r = au_reader_view(resumed, 1800000001.0);
+    CHECK(r && strstr(r, "\"inFlight\":false") != NULL, "a resumed reader has no read under way");
+    au_free(r);
+    au_reader_free(resumed);
     AuReader *again = au_reader_restore(snap, &err);
     CHECK(again != NULL && err == NULL, "au_reader_restore");
     char *snap2 = au_reader_snapshot(again);
