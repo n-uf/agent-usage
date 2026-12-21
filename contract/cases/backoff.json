@@ -1,0 +1,308 @@
+{
+  "format": 1,
+  "strength": "informative: cl_audit's own policy (its timings and retries), not a rule for reading the usage file",
+  "area": "backoff",
+  "describes": "When the reader tries again: the usage endpoint's busy (429) backoff, other failures, the account lookup's retries, and the poll of Claude's own status feed.",
+  "cases": [
+    {
+      "id": "busy-default-interval",
+      "rule": "a busy (429) read that Claude Code could not answer either: the backoff starts at 120 s and doubles to a 600 s cap; the whole wait to the next try is the interval plus the backoff, at most 600 s",
+      "source": "Checks/reader/main.swift:618",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true}
+        ]
+      },
+      "expected": {
+        "observed": [
+          {"state": "rateLimited", "failing": true, "backoffSeconds": 120, "nextTryAfterSeconds": 420},
+          {"state": "rateLimited", "failing": true, "backoffSeconds": 240, "nextTryAfterSeconds": 540},
+          {"state": "rateLimited", "failing": true, "backoffSeconds": 480, "nextTryAfterSeconds": 600},
+          {"state": "rateLimited", "failing": true, "backoffSeconds": 600, "nextTryAfterSeconds": 600},
+          {"state": "rateLimited", "failing": true, "backoffSeconds": 600, "nextTryAfterSeconds": 600},
+          {"state": "rateLimited", "failing": true, "backoffSeconds": 600, "nextTryAfterSeconds": 600}
+        ]
+      }
+    },
+    {
+      "id": "busy-long-interval-kept",
+      "rule": "a profile's own interval longer than the cap is kept: the next try is at the interval, no backoff added",
+      "source": "Checks/reader/main.swift:626",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 900,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true}
+        ]
+      },
+      "expected": {
+        "observed": [
+          {"backoffSeconds": 120, "nextTryAfterSeconds": 900},
+          {"backoffSeconds": 240, "nextTryAfterSeconds": 900},
+          {"backoffSeconds": 480, "nextTryAfterSeconds": 900}
+        ]
+      }
+    },
+    {
+      "id": "busy-claude-code-answers",
+      "rule": "a busy read is followed at once by asking Claude Code; when it answers there is no backoff and the numbers are good",
+      "source": "Checks/reader/main.swift:653",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage", "key": "k1", "weekly": 10}
+        ]
+      },
+      "expected": {"final": {"state": "ok", "failing": false, "backoffSeconds": 0, "weekly": 10, "nextTryAfterSeconds": 300}}
+    },
+    {
+      "id": "busy-then-good-answer-clears",
+      "rule": "a good answer clears the backoff",
+      "source": "Checks/reader/main.swift:628",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers"},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers"},
+          {"event": "usage_failed", "failure": "rate_limited"},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers"},
+          {"event": "usage", "key": "k1", "weekly": 10}
+        ]
+      },
+      "expected": {"final": {"state": "ok", "backoffSeconds": 0, "failing": false, "weekly": 10}}
+    },
+    {
+      "id": "other-http-error-no-backoff",
+      "rule": "any other HTTP error is a failed read with no backoff; the next try is at the interval",
+      "source": "Checks/reader/main.swift:632",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage", "key": "k1", "weekly": 10, "at": 0},
+          {"event": "usage_failed", "failure": "http:500", "at": 10},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "at": 10}
+        ]
+      },
+      "expected": {"final": {"state": "failed", "failing": true, "backoffSeconds": 0, "weekly": 10}}
+    },
+    {
+      "id": "offline-no-backoff-no-claude-code",
+      "rule": "no connection ('offline'): Claude Code is not asked, no backoff",
+      "source": "Checks/reader/main.swift:632",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage_failed", "failure": "network:offline"}
+        ]
+      },
+      "expected": {"final": {"state": "failed", "failing": true, "backoffSeconds": 0, "inFlight": false}}
+    },
+    {
+      "id": "rejected-sign-in-is-expired",
+      "rule": "a rejected sign-in (401/403) is 'expired', with no backoff and no ask of Claude Code",
+      "source": "Checks/reader/main.swift:606",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage_failed", "failure": "sign_in_rejected"}
+        ]
+      },
+      "expected": {"final": {"state": "expired", "backoffSeconds": 0, "inFlight": false}}
+    },
+    {
+      "id": "busy-later-in-the-day",
+      "rule": "the wait to the next try counts from the time of the busy answer, not from the script's start: a 429 at 1000 s with a 300 s interval is tried again 420 s later",
+      "source": "Checks/reader/main.swift:608",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {"event": "lookup", "key": "k1", "email": "ann@example.com", "account": "acct-test-1", "organization": "org-test-1"},
+          {"event": "usage_failed", "failure": "rate_limited", "at": 1000},
+          {"event": "usage_failed", "failure": "claude_code_no_numbers", "observe": true}
+        ]
+      },
+      "expected": {"observed": [{"state": "rateLimited", "backoffSeconds": 120, "nextTryAfterSeconds": 420}]}
+    },
+    {
+      "id": "lookup-retries-later-in-the-day",
+      "rule": "the account lookup's retry wait counts from the time of the failure: a failure at 2000 s is tried again 60 s later",
+      "source": "Checks/reader/main.swift:774",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [{"event": "lookup_failed", "at": 2000, "observe": true}]
+      },
+      "expected": {"observed": [{"nextLookupAfterSeconds": 60}]}
+    },
+    {
+      "id": "lookup-retries",
+      "rule": "the account lookup failing is tried again after 60 s, doubling to a 1800 s cap",
+      "source": "Checks/reader/main.swift:774",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "lookup_failed", "observe": true},
+          {"event": "lookup_failed", "observe": true},
+          {"event": "lookup_failed", "observe": true},
+          {"event": "lookup_failed", "observe": true},
+          {"event": "lookup_failed", "observe": true},
+          {"event": "lookup_failed", "observe": true},
+          {"event": "lookup_failed", "observe": true}
+        ]
+      },
+      "expected": {
+        "observed": [
+          {"nextLookupAfterSeconds": 60},
+          {"nextLookupAfterSeconds": 120},
+          {"nextLookupAfterSeconds": 240},
+          {"nextLookupAfterSeconds": 480},
+          {"nextLookupAfterSeconds": 960},
+          {"nextLookupAfterSeconds": 1800},
+          {"nextLookupAfterSeconds": 1800}
+        ]
+      }
+    },
+    {
+      "id": "status-poll-1-failures",
+      "rule": "Claude's status feed poll: one failed fetch: try again in a minute (the network may only be waking)",
+      "source": "Checks/claudestatus/main.swift:152",
+      "op": "claude_status.backoff",
+      "input": {"failures": 1},
+      "expected": {"seconds": 60}
+    },
+    {
+      "id": "status-poll-2-failures",
+      "rule": "Claude's status feed poll: two in a row: 10 minutes",
+      "source": "Checks/claudestatus/main.swift:152",
+      "op": "claude_status.backoff",
+      "input": {"failures": 2},
+      "expected": {"seconds": 600}
+    },
+    {
+      "id": "status-poll-3-failures",
+      "rule": "Claude's status feed poll: three in a row: 20 minutes",
+      "source": "Checks/claudestatus/main.swift:152",
+      "op": "claude_status.backoff",
+      "input": {"failures": 3},
+      "expected": {"seconds": 1200}
+    },
+    {
+      "id": "status-poll-4-failures",
+      "rule": "Claude's status feed poll: four: the cap of 30 minutes",
+      "source": "Checks/claudestatus/main.swift:152",
+      "op": "claude_status.backoff",
+      "input": {"failures": 4},
+      "expected": {"seconds": 1800}
+    }
+  ]
+}

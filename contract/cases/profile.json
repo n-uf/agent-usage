@@ -1,0 +1,515 @@
+{
+  "format": 1,
+  "area": "profile",
+  "describes": "What Anthropic's /api/oauth/profile reply says about the account: its plan (paid, none or not clear), its id, organisation id and address; and how a plan's usage tier sizes it. A missing field is unknown, never 'no plan'.",
+  "cases": [
+    {
+      "id": "plan-max",
+      "rule": "a Max account: flags, organisation type, tier, billing and start date are read; a plan",
+      "source": "Checks/reader/main.swift:974",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": true,
+            "has_claude_pro": false
+          },
+          "organization": {
+            "uuid": "org-test-1",
+            "name": "Test Org",
+            "organization_type": "claude_max",
+            "rate_limit_tier": "default_claude_max_20x",
+            "billing_type": "stripe_subscription",
+            "subscription_created_at": "2026-11-10T09:30:00Z",
+            "subscription_status": "active"
+          }
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "claude_max",
+          "tier": "default_claude_max_20x",
+          "billing": "stripe_subscription",
+          "status": "active",
+          "subscriptionCreatedAt": 1794303000.0,
+          "hasMax": true,
+          "hasPro": false,
+          "verdict": "paid"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-pro-flag-wins",
+      "rule": "Pro on the account is a plan whatever the organisation type says",
+      "source": "Checks/reader/main.swift:978",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": true
+          },
+          "organization": {"uuid": "org-test-1", "name": "Test Org", "organization_type": "claude_free"}
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "claude_free",
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": true,
+          "verdict": "paid"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-ended-free",
+      "rule": "neither flag and a free organisation: no plan (an ended plan reads like this)",
+      "source": "Checks/reader/main.swift:989",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": false
+          },
+          "organization": {
+            "uuid": "org-test-1",
+            "name": "Test Org",
+            "organization_type": "claude_free",
+            "rate_limit_tier": "default_claude_ai",
+            "billing_type": "none",
+            "subscription_status": "canceled"
+          }
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "claude_free",
+          "tier": "default_claude_ai",
+          "billing": "none",
+          "status": "canceled",
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": false,
+          "verdict": "none"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-type-none",
+      "rule": "the organisation type 'none' is no plan",
+      "source": "Checks/reader/main.swift:998",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": false
+          },
+          "organization": {"uuid": "org-test-1", "name": "Test Org", "organization_type": "none"}
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "none",
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": false,
+          "verdict": "none"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-team-seat",
+      "rule": "a Team seat has false flags and a paid organisation type: a plan",
+      "source": "Checks/reader/main.swift:992",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": false
+          },
+          "organization": {
+            "uuid": "org-test-1",
+            "name": "Test Org",
+            "organization_type": "claude_team",
+            "rate_limit_tier": "default_claude_max_5x",
+            "billing_type": "stripe_subscription",
+            "subscription_status": "active"
+          }
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "claude_team",
+          "tier": "default_claude_max_5x",
+          "billing": "stripe_subscription",
+          "status": "active",
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": false,
+          "verdict": "paid"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-new-paid-type",
+      "rule": "an organisation type no build knows yet is paid unless it says free or none",
+      "source": "Checks/reader/main.swift:981",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": false
+          },
+          "organization": {"uuid": "org-test-1", "name": "Test Org", "organization_type": "some_new_paid_type"}
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "some_new_paid_type",
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": false,
+          "verdict": "paid"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-no-type-is-unclear",
+      "rule": "false flags and no organisation type: not clear, never 'no plan' (a missing field is unknown)",
+      "source": "Checks/reader/main.swift:984",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": false
+          },
+          "organization": {"uuid": "org-test-1", "name": "Test Org"}
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": null,
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": false,
+          "verdict": "unclear"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-team-without-type-is-unclear",
+      "rule": "a Team reply that lost its organisation type is not clear either",
+      "source": "Checks/reader/main.swift:996",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {
+            "uuid": "acct-test-1",
+            "email_address": "ann@example.com",
+            "full_name": "Ann Sample",
+            "has_claude_max": false,
+            "has_claude_pro": false
+          },
+          "organization": {
+            "uuid": "org-test-1",
+            "name": "Test Org",
+            "rate_limit_tier": "default_claude_max_5x",
+            "billing_type": "stripe_subscription",
+            "subscription_status": "active"
+          }
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": null,
+          "tier": "default_claude_max_5x",
+          "billing": "stripe_subscription",
+          "status": "active",
+          "subscriptionCreatedAt": null,
+          "hasMax": false,
+          "hasPro": false,
+          "verdict": "unclear"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-no-flags-is-unclear",
+      "rule": "a free type with no flag at all: not clear (a reply with no flags settles nothing)",
+      "source": "Checks/reader/main.swift:1000",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {"uuid": "acct-test-1", "email_address": "ann@example.com", "full_name": "Ann Sample"},
+          "organization": {"uuid": "org-test-1", "name": "Test Org", "organization_type": "claude_free"}
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "claude_free",
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": null,
+          "hasPro": null,
+          "verdict": "unclear"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-test-1",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "plan-odd-types-unknown",
+      "rule": "fields of another type than expected are unknown, not guessed",
+      "source": "Checks/reader/main.swift:1003",
+      "op": "profile.parse",
+      "input": {"body": {"account": {"has_claude_max": "yes", "has_claude_pro": 1}, "organization": {"organization_type": 7}}},
+      "expected": {
+        "plan": {
+          "orgType": null,
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": null,
+          "hasPro": null,
+          "verdict": "unclear"
+        },
+        "accountId": null,
+        "organizationId": null,
+        "email": null
+      }
+    },
+    {
+      "id": "plan-empty-object",
+      "rule": "an empty object: a reading that settles nothing",
+      "source": "Checks/reader/main.swift:1005",
+      "op": "profile.parse",
+      "input": {"body": {}},
+      "expected": {
+        "plan": {
+          "orgType": null,
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": null,
+          "hasPro": null,
+          "verdict": "unclear"
+        },
+        "accountId": null,
+        "organizationId": null,
+        "email": null
+      }
+    },
+    {
+      "id": "plan-not-an-object",
+      "rule": "a body that is not a JSON object: nothing",
+      "source": "Checks/reader/main.swift:1004",
+      "op": "profile.parse",
+      "input": {"body": [1, 2]},
+      "expected": {"plan": null, "accountId": null, "organizationId": null, "email": null}
+    },
+    {
+      "id": "identity-email-from-any-email-key",
+      "rule": "the address is the first value with an @ under a key that has 'email' in its name, searched through the whole reply",
+      "source": "Checks/reader/main.swift:376",
+      "op": "profile.parse",
+      "input": {"body": {"account": {"uuid": "acct-test-1"}, "contact": [{"work_email": "lab@example.com"}]}},
+      "expected": {
+        "plan": {
+          "orgType": null,
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": null,
+          "hasPro": null,
+          "verdict": "unclear"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": null,
+        "email": "lab@example.com"
+      }
+    },
+    {
+      "id": "identity-organisation-never-the-accounts",
+      "rule": "the organisation id is organization.uuid only, never the account's uuid",
+      "source": "Checks/reader/main.swift:384",
+      "op": "profile.parse",
+      "input": {"body": {"account": {"uuid": "acct-test-1"}}},
+      "expected": {
+        "plan": {
+          "orgType": null,
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": null,
+          "hasPro": null,
+          "verdict": "unclear"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": null,
+        "email": null
+      }
+    },
+    {
+      "id": "identity-personal-and-team-seats",
+      "rule": "one login, one account id, two seats: only the organisation id tells them apart",
+      "source": "Checks/reader/main.swift:384",
+      "op": "profile.parse",
+      "input": {
+        "body": {
+          "account": {"uuid": "acct-test-1", "email_address": "ann@example.com", "full_name": "Ann Sample"},
+          "organization": {"uuid": "org-team-test", "name": "Test Org", "organization_type": "claude_team"}
+        }
+      },
+      "expected": {
+        "plan": {
+          "orgType": "claude_team",
+          "tier": null,
+          "billing": null,
+          "status": null,
+          "subscriptionCreatedAt": null,
+          "hasMax": null,
+          "hasPro": null,
+          "verdict": "paid"
+        },
+        "accountId": "acct-test-1",
+        "organizationId": "org-team-test",
+        "email": "ann@example.com"
+      }
+    },
+    {
+      "id": "size-ultra",
+      "rule": "a tier ending _20x is Ultra: 10 times Pro's week (the number in the tier's name is not the size)",
+      "source": "Checks/capacity/main.swift:130",
+      "op": "plan.size",
+      "input": {"name": "Ultra", "organizationTier": "default_claude_max_20x"},
+      "expected": {"weeklyMultiple": 10, "isTeam": false, "isShown": true}
+    },
+    {
+      "id": "size-max-5x",
+      "rule": "a tier ending _5x is 5 times Pro's week",
+      "source": "Checks/capacity/main.swift:130",
+      "op": "plan.size",
+      "input": {"name": "Max", "organizationTier": "default_claude_max_5x"},
+      "expected": {"weeklyMultiple": 5, "isTeam": false, "isShown": true}
+    },
+    {
+      "id": "size-other-number-unknown",
+      "rule": "any other _<n>x is not known: null, never guessed",
+      "source": "Checks/capacity/main.swift:106",
+      "op": "plan.size",
+      "input": {"name": "Max", "organizationTier": "default_claude_max_7x"},
+      "expected": {"weeklyMultiple": null, "isTeam": false, "isShown": true}
+    },
+    {
+      "id": "size-seat-tier-wins",
+      "rule": "a team seat's own tier wins over its organisation's",
+      "source": "Checks/capacity/main.swift:116",
+      "op": "plan.size",
+      "input": {
+        "name": "Max",
+        "organizationType": "claude_team",
+        "organizationTier": "default_claude_max_20x",
+        "userTier": "default_claude_max_5x"
+      },
+      "expected": {"weeklyMultiple": 5, "isTeam": true, "isShown": true}
+    },
+    {
+      "id": "size-seat-tier-unknown-decides-alone",
+      "rule": "a seat's own tier with no known size decides alone: unknown, never the organisation's",
+      "source": "Checks/capacity/main.swift:111",
+      "op": "plan.size",
+      "input": {
+        "name": "Max",
+        "organizationType": "claude_team",
+        "organizationTier": "default_claude_max_20x",
+        "userTier": "default_raven"
+      },
+      "expected": {"weeklyMultiple": null, "isTeam": true, "isShown": true}
+    },
+    {
+      "id": "size-pro-name",
+      "rule": "a Pro plan by its name is 1, whatever tier has no multiple",
+      "source": "Checks/capacity/main.swift:119",
+      "op": "plan.size",
+      "input": {"name": "Pro", "organizationType": "individual", "organizationTier": "default_claude_ai"},
+      "expected": {"weeklyMultiple": 1, "isTeam": false, "isShown": true}
+    },
+    {
+      "id": "size-unknown-under-other-name",
+      "rule": "no tier under a plan that is not Pro: not known",
+      "source": "Checks/capacity/main.swift:122",
+      "op": "plan.size",
+      "input": {"name": "Ultra"},
+      "expected": {"weeklyMultiple": null, "isTeam": false, "isShown": false}
+    }
+  ]
+}

@@ -1,0 +1,950 @@
+{
+  "format": 1,
+  "area": "verdicts",
+  "describes": "Verdicts: when numbers are old (fresh, last known, grey), when a limit is full and which one holds a profile back, the week-only rule, how the status file decodes and what a reader may show of it, the pace of a limit and when its mark is drawn.",
+  "cases": [
+    {
+      "id": "current-ahead",
+      "rule": "a limit whose reset is ahead keeps its number and its reset",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:452",
+      "op": "limit.current",
+      "input": {"percent": 55, "resetsAt": 1800003600, "now": 1800000000},
+      "expected": {"percent": 55, "resetsAt": 1800003600}
+    },
+    {
+      "id": "current-passed",
+      "rule": "a limit whose reset time has passed has no percent and no reset: never 'in 0 min'",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:451",
+      "op": "limit.current",
+      "input": {"percent": 55, "resetsAt": 1799999999, "now": 1800000000},
+      "expected": {"percent": null, "resetsAt": null}
+    },
+    {
+      "id": "current-no-reset-kept",
+      "rule": "no reset time: the number stays (an idle 5-hour window has 0 and no reset)",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:449",
+      "op": "limit.current",
+      "input": {"percent": 0, "resetsAt": null, "now": 1800000000},
+      "expected": {"percent": 0, "resetsAt": null}
+    },
+    {
+      "id": "full-rounds",
+      "rule": "100% as a person reads it: 99.5 and up is full, 99.4 is not",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:185",
+      "op": "limit.full",
+      "input": {
+        "percent": 99.5,
+        "resetsAt": 1800003600,
+        "readAt": 1799999940,
+        "mode": "acts",
+        "freshForSeconds": 360,
+        "now": 1800000000
+      },
+      "expected": {"full": true, "rounded100": true}
+    },
+    {
+      "id": "full-99-4-not-full",
+      "rule": "99.4 is not full",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:185",
+      "op": "limit.full",
+      "input": {
+        "percent": 99.4,
+        "resetsAt": 1800003600,
+        "readAt": 1799999940,
+        "mode": "acts",
+        "freshForSeconds": 360,
+        "now": 1800000000
+      },
+      "expected": {"full": false, "rounded100": false}
+    },
+    {
+      "id": "full-acts-fresh",
+      "rule": "a full limit read within the freshness window, reset ahead: full (it may act: a banner, an alert)",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:200",
+      "op": "limit.full",
+      "input": {
+        "percent": 100,
+        "resetsAt": 1800003600,
+        "readAt": 1799999880,
+        "mode": "acts",
+        "freshForSeconds": 300,
+        "now": 1800000000
+      },
+      "expected": {"full": true, "rounded100": true}
+    },
+    {
+      "id": "full-acts-old-is-not-full",
+      "rule": "the same limit read longer ago than the freshness window is only last known: not full",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:200",
+      "op": "limit.full",
+      "input": {
+        "percent": 100,
+        "resetsAt": 1800003600,
+        "readAt": 1799999400,
+        "mode": "acts",
+        "freshForSeconds": 300,
+        "now": 1800000000
+      },
+      "expected": {"full": false, "rounded100": true}
+    },
+    {
+      "id": "full-display-old-but-dated",
+      "rule": "for display, a full limit with a known reset still ahead is full however old the reading (shown grey as last known)",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:204",
+      "op": "limit.full",
+      "input": {"percent": 100, "resetsAt": 1800003600, "readAt": 1799913600, "mode": "display", "now": 1800000000},
+      "expected": {"full": true}
+    },
+    {
+      "id": "full-display-dateless-is-not",
+      "rule": "for display, a 100% with no reset time does not count",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:204",
+      "op": "limit.full",
+      "input": {"percent": 100, "resetsAt": null, "readAt": 1800000000, "mode": "display", "now": 1800000000},
+      "expected": {"full": false}
+    },
+    {
+      "id": "blocker-one-full",
+      "rule": "one full limit holds the profile back: that one, with its reset",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:193",
+      "op": "limit.blocker",
+      "input": {"fiveHour": 100, "fiveHourResetsAt": 1800003600, "weekly": 40, "weeklyResetsAt": 1800086400, "now": 1800000000},
+      "expected": {"kind": "five_hour", "resetsAt": 1800003600, "alsoFull": null}
+    },
+    {
+      "id": "blocker-both-last-reset-wins",
+      "rule": "both full: the limit that resets last holds it back, the other is 'also full'",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:188",
+      "op": "limit.blocker",
+      "input": {
+        "fiveHour": 100,
+        "fiveHourResetsAt": 1800003600,
+        "weekly": 100,
+        "weeklyResetsAt": 1800086400,
+        "now": 1800000000
+      },
+      "expected": {"kind": "week", "resetsAt": 1800086400, "alsoFull": "five_hour"}
+    },
+    {
+      "id": "blocker-tie-is-week",
+      "rule": "both full and resetting together: the week",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:190",
+      "op": "limit.blocker",
+      "input": {
+        "fiveHour": 100,
+        "fiveHourResetsAt": 1800003600,
+        "weekly": 100,
+        "weeklyResetsAt": 1800003600,
+        "now": 1800000000
+      },
+      "expected": {"kind": "week", "resetsAt": 1800003600, "alsoFull": "five_hour"}
+    },
+    {
+      "id": "blocker-unknown-reset-counts-last",
+      "rule": "an unknown reset counts as the last one",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:191",
+      "op": "limit.blocker",
+      "input": {"fiveHour": 100, "fiveHourResetsAt": null, "weekly": 100, "weeklyResetsAt": 1800086400, "now": 1800000000},
+      "expected": {"kind": "five_hour", "resetsAt": null, "alsoFull": "week"}
+    },
+    {
+      "id": "blocker-nothing-full",
+      "rule": "nothing full: no blocker",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:193",
+      "op": "limit.blocker",
+      "input": {"fiveHour": 40, "weekly": 99, "now": 1800000000},
+      "expected": {"kind": null, "resetsAt": null, "alsoFull": null}
+    },
+    {
+      "id": "blocker-reset-passed",
+      "rule": "a full limit whose reset has passed holds nothing back",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:190",
+      "op": "limit.blocker",
+      "input": {"fiveHour": 100, "fiveHourResetsAt": 1799999940, "weekly": 20, "weeklyResetsAt": 1800086400, "now": 1800000000},
+      "expected": {"kind": null}
+    },
+    {
+      "id": "five-hour-row-nothing-yet",
+      "rule": "nothing reported yet: the 5-hour row shows",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:243",
+      "op": "limit.has_five_hour",
+      "input": {"fiveHour": null, "weekly": null},
+      "expected": {"hasFiveHour": true}
+    },
+    {
+      "id": "five-hour-row-week-only-hides",
+      "rule": "a week and never a 5-hour number: the plan has none, the row hides (Ultra)",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:244",
+      "op": "limit.has_five_hour",
+      "input": {"fiveHour": null, "weekly": 40},
+      "expected": {"hasFiveHour": false}
+    },
+    {
+      "id": "five-hour-row-idle-zero-shows",
+      "rule": "an idle 5-hour window reads 0, which is a number: the row shows (0 is not 'no number')",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:251",
+      "op": "limit.has_five_hour",
+      "input": {"fiveHour": 0, "weekly": 40},
+      "expected": {"hasFiveHour": true}
+    },
+    {
+      "id": "five-hour-row-refused-on-it",
+      "rule": "a refusal on the 5-hour window shows the row even with no number",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:244",
+      "op": "limit.has_five_hour",
+      "input": {"fiveHour": null, "weekly": 40, "refusedOn": "five_hour"},
+      "expected": {"hasFiveHour": true}
+    },
+    {
+      "id": "age-poll-1",
+      "rule": "a 1-minute read interval: fresh for 6 minutes (the interval is at least 5 minutes, plus one for the read), grey after 30",
+      "source": "Checks/reader/main.swift:1553",
+      "op": "age.thresholds",
+      "input": {"pollMinutes": 1},
+      "expected": {"freshForSeconds": 360, "greyAfterSeconds": 1800}
+    },
+    {
+      "id": "age-poll-5",
+      "rule": "the default 5-minute interval: fresh for 6 minutes, grey after 30 minutes",
+      "source": "Checks/reader/main.swift:1553",
+      "op": "age.thresholds",
+      "input": {"pollMinutes": 5},
+      "expected": {"freshForSeconds": 360, "greyAfterSeconds": 1800}
+    },
+    {
+      "id": "age-poll-10",
+      "rule": "10 minutes: fresh for 11, grey after three missed reads (30 minutes at least)",
+      "source": "Checks/reader/main.swift:1553",
+      "op": "age.thresholds",
+      "input": {"pollMinutes": 10},
+      "expected": {"freshForSeconds": 660, "greyAfterSeconds": 1800}
+    },
+    {
+      "id": "age-poll-20",
+      "rule": "20 minutes: fresh for 21, grey after an hour",
+      "source": "Checks/reader/main.swift:1553",
+      "op": "age.thresholds",
+      "input": {"pollMinutes": 20},
+      "expected": {"freshForSeconds": 1260, "greyAfterSeconds": 3600}
+    },
+    {
+      "id": "age-poll-60",
+      "rule": "60 minutes, the longest interval a profile can have: fresh for 61, grey after three missed reads (3 hours)",
+      "source": "Checks/reader/main.swift:1553",
+      "op": "age.thresholds",
+      "input": {"pollMinutes": 60},
+      "expected": {"freshForSeconds": 3660, "greyAfterSeconds": 10800}
+    },
+    {
+      "id": "file-minimal",
+      "rule": "a file with only a state is a record with nothing else",
+      "source": "Checks/surfaces/main.swift:2163",
+      "op": "record.decode",
+      "input": {"file": {"state": "ok"}},
+      "expected": {"state": "ok", "fiveHour": null, "weekly": null, "updatedAt": null, "scoped": [], "credits": null}
+    },
+    {
+      "id": "file-full",
+      "rule": "the fields of a normal file: percents, reset times and read time as seconds since 1970, scoped weeks, the numbers' account and organisation",
+      "source": "Checks/surfaces/main.swift:2163",
+      "op": "record.decode",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "Max",
+          "source": "Anthropic",
+          "scoped": [{"name": "Fable", "percent": 12, "resets": 1800086400}],
+          "credits": {"enabled": true, "used": 4.2, "currency": "USD", "out": false},
+          "numbersOwner": "ann@example.com",
+          "numbersAccount": "acct-test-1",
+          "numbersOrganization": "org-test-1",
+          "nextTry": 1800000300
+        }
+      },
+      "expected": {
+        "state": "ok",
+        "updatedAt": 1799999940,
+        "fiveHour": 40,
+        "fiveHourResetsAt": 1800003600,
+        "weekly": 60,
+        "weeklyResetsAt": 1800086400,
+        "plan": "Max",
+        "source": "Anthropic",
+        "scoped": [{"name": "Fable", "percent": 12, "resetsAt": 1800086400}],
+        "credits": {"enabled": true, "used": 4.2, "cap": null, "currency": "USD", "out": false},
+        "numbersOwner": "ann@example.com",
+        "numbersAccount": "acct-test-1",
+        "numbersOrganization": "org-test-1",
+        "nextTry": 1800000300
+      }
+    },
+    {
+      "id": "file-unknown-keys-ignored",
+      "rule": "a key the reader does not know is skipped",
+      "source": "Checks/surfaces/main.swift:2163",
+      "op": "record.decode",
+      "input": {"file": {"state": "ok", "weekly": 12, "later": {"x": 1}}},
+      "expected": {"state": "ok", "weekly": 12}
+    },
+    {
+      "id": "file-no-state-is-no-record",
+      "rule": "a file with no state is not a record",
+      "source": "Checks/surfaces/main.swift:2163",
+      "op": "record.decode",
+      "input": {"file": {}},
+      "expected": null
+    },
+    {
+      "id": "file-not-json-is-no-record",
+      "rule": "bytes that are not JSON are not a record",
+      "source": "Checks/surfaces/main.swift:2163",
+      "op": "record.decode",
+      "input": {"fileText": "not json"},
+      "expected": null
+    },
+    {
+      "id": "file-date-as-text-is-no-record",
+      "rule": "dates are numbers (seconds since 1970): a date written as text makes the file unreadable, not half-read",
+      "source": "Checks/reader/main.swift:1476",
+      "op": "record.decode",
+      "input": {"file": {"state": "ok", "updatedAt": "2027-01-15T07:59:00Z"}},
+      "expected": null
+    },
+    {
+      "id": "file-absurd-percent-left-out",
+      "rule": "a percent outside 0...1000 is left out as if not read",
+      "source": "Checks/reader/main.swift:1476",
+      "op": "record.decode",
+      "input": {"file": {"state": "ok", "fiveHour": -1, "weekly": 1200, "scoped": [{"name": "Fable", "percent": 5000}]}},
+      "expected": {"state": "ok", "fiveHour": null, "weekly": null, "scoped": [{"name": "Fable", "percent": null}]}
+    },
+    {
+      "id": "shown-fresh",
+      "rule": "numbers read within the freshness window show as read; not grey",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {
+        "state": "ok",
+        "fiveHour": 40,
+        "fiveHourResetsAt": 1800003600,
+        "weekly": 60,
+        "weeklyResetsAt": 1800086400,
+        "plan": "max",
+        "updatedAt": 1799999940,
+        "age": "fresh",
+        "numbersShown": true,
+        "acts": true,
+        "grey": false
+      }
+    },
+    {
+      "id": "shown-last-known",
+      "rule": "older than the freshness window (6 minutes at the default interval) but not grey: shown as last known",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999400,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {
+        "state": "ok",
+        "fiveHour": 40,
+        "weekly": 60,
+        "age": "lastKnown",
+        "numbersShown": true,
+        "acts": false,
+        "grey": false
+      }
+    },
+    {
+      "id": "shown-grey",
+      "rule": "older than three missed reads (30 minutes at least): grey; the numbers still show as last known",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799998000,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "fiveHour": 40, "weekly": 60, "age": "lastKnown", "acts": false, "grey": true}
+    },
+    {
+      "id": "shown-full-fresh",
+      "rule": "a fresh full limit is full: shown at 100 with its reset, and it may act",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:200",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 100,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "weekly": 100, "weeklyResetsAt": 1800086400, "acts": true}
+    },
+    {
+      "id": "shown-full-old-left-out",
+      "rule": "an old reading of a full limit is not believed: the full limit is left out, the rest stays",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999400,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 100,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "fiveHour": 40, "weekly": null, "weeklyResetsAt": null, "acts": false, "age": "lastKnown"}
+    },
+    {
+      "id": "shown-reset-passed",
+      "rule": "a limit whose reset has passed shows no number and no reset (the other limit is unaffected)",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:449",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1799999990,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "fiveHour": 40, "weekly": null, "weeklyResetsAt": null}
+    },
+    {
+      "id": "shown-idle-five-hour",
+      "rule": "an idle 5-hour window: 0 with no reset time shows as 0",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:449",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 0,
+          "fiveHourResets": null,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "fiveHour": 0, "fiveHourResetsAt": null, "weekly": 60}
+    },
+    {
+      "id": "shown-week-only-plan",
+      "rule": "a plan with no 5-hour limit (noFiveHour true, no five-hour numbers): only the week",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "weekly": 25,
+          "weeklyResets": 1800086400,
+          "noFiveHour": true,
+          "plan": "Ultra"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "fiveHour": null, "weekly": 25, "noFiveHour": true, "plan": "Ultra"}
+    },
+    {
+      "id": "shown-scoped-week",
+      "rule": "a model's own weekly limit follows the same rules as the two windows",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic",
+          "scoped": [
+            {"name": "Fable", "percent": 30, "resets": 1800086400},
+            {"name": "Opus", "percent": 8, "resets": 1799999995}
+          ]
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {
+        "state": "ok",
+        "fiveHour": 40,
+        "weekly": 60,
+        "scoped": [
+          {"name": "Fable", "percent": 30, "resetsAt": 1800086400},
+          {"name": "Opus", "percent": null, "resetsAt": null}
+        ]
+      }
+    },
+    {
+      "id": "shown-expired-sign-in",
+      "rule": "an expired sign-in shows no numbers at all, even ones read a moment ago",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "expired",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "expired", "fiveHour": null, "weekly": null, "numbersShown": false}
+    },
+    {
+      "id": "shown-signed-out",
+      "rule": "a signed-out profile shows no numbers",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "noLogin",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic"
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "noLogin", "fiveHour": null, "weekly": null, "numbersShown": false}
+    },
+    {
+      "id": "shown-no-plan",
+      "rule": "an account whose plan ended (state noPlan) shows no numbers and no plan name",
+      "source": "Checks/reader/main.swift:466",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "noPlan",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic",
+          "noPlanSince": 1799913600
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "noPlan", "fiveHour": null, "weekly": null, "plan": null, "noPlanSince": 1799913600}
+    },
+    {
+      "id": "shown-unconfirmed-owner",
+      "rule": "numbers whose account could not be confirmed show as read but are never full",
+      "source": "Checks/reader/main.swift:1631",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 100,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic",
+          "ownerUnconfirmed": true
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {"state": "ok", "fiveHour": 40, "weekly": null, "acts": false}
+    },
+    {
+      "id": "shown-shared-seat-same-numbers",
+      "rule": "profiles on one seat each carry the seat's numbers: a record that names the seat (account and organisation) shows them",
+      "source": "Checks/capacity/main.swift:201",
+      "op": "record.shown",
+      "input": {
+        "file": {
+          "state": "ok",
+          "updatedAt": 1799999940,
+          "fiveHour": 40,
+          "fiveHourResets": 1800003600,
+          "weekly": 60,
+          "weeklyResets": 1800086400,
+          "plan": "max",
+          "source": "Anthropic",
+          "numbersOwner": "ann@example.com",
+          "numbersAccount": "acct-test-1",
+          "numbersOrganization": "org-test-1",
+          "resolved": {
+            "account": "acct-test-1",
+            "email": "ann@example.com",
+            "fromApp": false,
+            "numbersFor": "ann@example.com",
+            "differs": false,
+            "lit": true,
+            "at": 1799999940
+          }
+        },
+        "pollMinutes": 5,
+        "now": 1800000000
+      },
+      "expected": {
+        "state": "ok",
+        "fiveHour": 40,
+        "weekly": 60,
+        "numbersOwner": "ann@example.com",
+        "numbersAccount": "acct-test-1",
+        "numbersOrganization": "org-test-1",
+        "numbersShown": true
+      }
+    },
+    {
+      "id": "credits-old-past-grey",
+      "rule": "credits read longer ago than the grey threshold are drawn grey",
+      "source": "Checks/reader/main.swift:360",
+      "op": "credits.old",
+      "input": {"creditsAt": 1799998100, "pollMinutes": 5, "now": 1800000000},
+      "expected": {"old": true}
+    },
+    {
+      "id": "credits-fresh-within-grey",
+      "rule": "credits read within the grey threshold are not old",
+      "source": "Checks/reader/main.swift:360",
+      "op": "credits.old",
+      "input": {"creditsAt": 1799998300, "pollMinutes": 5, "now": 1800000000},
+      "expected": {"old": false}
+    },
+    {
+      "id": "pace-steep-five-hour",
+      "rule": "30 points an hour with two hours to the reset: 120% at the reset, 100% in 80 minutes",
+      "source": "Checks/limithistory/main.swift:184",
+      "op": "pace.compute",
+      "input": {
+        "limit": "five_hour",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799996400, "five": 30, "fiveResetsAt": 1800007200},
+          {"at": 1799997300, "five": 37.5, "fiveResetsAt": 1800007200},
+          {"at": 1799998200, "five": 45, "fiveResetsAt": 1800007200},
+          {"at": 1799999100, "five": 52.5, "fiveResetsAt": 1800007200},
+          {"at": 1800000000, "five": 60, "fiveResetsAt": 1800007200}
+        ]
+      },
+      "expected": {
+        "percentNow": 60,
+        "perHour": 30,
+        "points": 5,
+        "spanSeconds": 3600,
+        "projectedAtReset": 120,
+        "resetsAt": 1800007200,
+        "reachesAt": 1800004800
+      }
+    },
+    {
+      "id": "pace-slow-week-no-fill",
+      "rule": "a slow rise (1 point an hour, three days left) does not reach 100% before the reset",
+      "source": "Checks/limithistory/main.swift:189",
+      "op": "pace.compute",
+      "input": {
+        "limit": "week",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799978400, "week": 20, "weekResetsAt": 1800259200},
+          {"at": 1799982000, "week": 21, "weekResetsAt": 1800259200},
+          {"at": 1799985600, "week": 22, "weekResetsAt": 1800259200},
+          {"at": 1799989200, "week": 23, "weekResetsAt": 1800259200},
+          {"at": 1799992800, "week": 24, "weekResetsAt": 1800259200},
+          {"at": 1799996400, "week": 25, "weekResetsAt": 1800259200},
+          {"at": 1800000000, "week": 26, "weekResetsAt": 1800259200}
+        ]
+      },
+      "expected": {
+        "percentNow": 26,
+        "perHour": 1,
+        "points": 7,
+        "spanSeconds": 21600,
+        "projectedAtReset": 98,
+        "resetsAt": 1800259200,
+        "reachesAt": null
+      }
+    },
+    {
+      "id": "pace-fast-week-fills",
+      "rule": "2 points an hour reaches 100% before the week's reset",
+      "source": "Checks/limithistory/main.swift:184",
+      "op": "pace.compute",
+      "input": {
+        "limit": "week",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799978400, "week": 20, "weekResetsAt": 1800259200},
+          {"at": 1799982000, "week": 22, "weekResetsAt": 1800259200},
+          {"at": 1799985600, "week": 24, "weekResetsAt": 1800259200},
+          {"at": 1799989200, "week": 26, "weekResetsAt": 1800259200},
+          {"at": 1799992800, "week": 28, "weekResetsAt": 1800259200},
+          {"at": 1799996400, "week": 30, "weekResetsAt": 1800259200},
+          {"at": 1800000000, "week": 32, "weekResetsAt": 1800259200}
+        ]
+      },
+      "expected": {
+        "percentNow": 32,
+        "perHour": 2,
+        "points": 7,
+        "spanSeconds": 21600,
+        "projectedAtReset": 176,
+        "resetsAt": 1800259200,
+        "reachesAt": 1800122400
+      }
+    },
+    {
+      "id": "pace-flat",
+      "rule": "flat: a pace of 0, projected at the reset is where it is now, no fill time",
+      "source": "Checks/limithistory/main.swift:192",
+      "op": "pace.compute",
+      "input": {
+        "limit": "five_hour",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799996400, "five": 30, "fiveResetsAt": 1800007200},
+          {"at": 1799998200, "five": 30, "fiveResetsAt": 1800007200},
+          {"at": 1800000000, "five": 30, "fiveResetsAt": 1800007200}
+        ]
+      },
+      "expected": {"percentNow": 30, "perHour": 0, "projectedAtReset": 30, "reachesAt": null}
+    },
+    {
+      "id": "pace-two-readings-too-few",
+      "rule": "fewer than 3 readings: no pace",
+      "source": "Checks/limithistory/main.swift:180",
+      "op": "pace.compute",
+      "input": {
+        "limit": "five_hour",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799999400, "five": 30, "fiveResetsAt": 1800007200},
+          {"at": 1800000000, "five": 33, "fiveResetsAt": 1800007200}
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "pace-newest-reading-old",
+      "rule": "the newest reading is over 30 minutes old: no pace",
+      "source": "Checks/limithistory/main.swift:197",
+      "op": "pace.compute",
+      "input": {
+        "limit": "five_hour",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799995200, "five": 30, "fiveResetsAt": 1800007200},
+          {"at": 1799996100, "five": 35, "fiveResetsAt": 1800007200},
+          {"at": 1799997000, "five": 40, "fiveResetsAt": 1800007200}
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "pace-already-full",
+      "rule": "a limit already at 100%: no pace",
+      "source": "Checks/limithistory/main.swift:198",
+      "op": "pace.compute",
+      "input": {
+        "limit": "five_hour",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799996400, "five": 90, "fiveResetsAt": 1800007200},
+          {"at": 1799998200, "five": 95, "fiveResetsAt": 1800007200},
+          {"at": 1800000000, "five": 100, "fiveResetsAt": 1800007200}
+        ]
+      },
+      "expected": null
+    },
+    {
+      "id": "pace-only-the-same-window",
+      "rule": "readings of an earlier window (another reset time) are not part of this window's rate",
+      "source": "Checks/limithistory/main.swift:196",
+      "op": "pace.compute",
+      "input": {
+        "limit": "five_hour",
+        "now": 1800000000,
+        "snapshots": [
+          {"at": 1799994600, "five": 80, "fiveResetsAt": 1799998200},
+          {"at": 1799995500, "five": 90, "fiveResetsAt": 1799998200},
+          {"at": 1799998200, "five": 5, "fiveResetsAt": 1800007200},
+          {"at": 1799999100, "five": 10, "fiveResetsAt": 1800007200},
+          {"at": 1800000000, "five": 15, "fiveResetsAt": 1800007200}
+        ]
+      },
+      "expected": {"percentNow": 15, "perHour": 20, "points": 3, "spanSeconds": 1800, "projectedAtReset": 55}
+    },
+    {
+      "id": "pacemark-holds",
+      "rule": "a pace is drawn for the reset it was worked out against, while that reset and the fill time are ahead",
+      "source": "Checks/limithistory/main.swift:402",
+      "op": "pace.holds",
+      "input": {
+        "projected": 130,
+        "reachesAt": 1800001000,
+        "resetsAt": 1800014400,
+        "percent": 50,
+        "limitResetsAt": 1800014400,
+        "now": 1800000000
+      },
+      "expected": {"holds": true, "over": true}
+    },
+    {
+      "id": "pacemark-another-window",
+      "rule": "another reset (the next window): not drawn",
+      "source": "Checks/limithistory/main.swift:404",
+      "op": "pace.holds",
+      "input": {
+        "projected": 130,
+        "reachesAt": 1800001000,
+        "resetsAt": 1800014400,
+        "percent": 50,
+        "limitResetsAt": 1800032400,
+        "now": 1800000000
+      },
+      "expected": {"holds": false}
+    },
+    {
+      "id": "pacemark-reset-wobble",
+      "rule": "reset times within 10 minutes are the same reset (Anthropic's wobble); 10 minutes is another",
+      "source": "Checks/limithistory/main.swift:408",
+      "op": "pace.holds",
+      "input": {
+        "projected": 130,
+        "reachesAt": 1800001000,
+        "resetsAt": 1800014400,
+        "percent": 50,
+        "limitResetsAt": 1800014999,
+        "now": 1800000000
+      },
+      "expected": {"holds": true}
+    },
+    {
+      "id": "pacemark-reset-passed",
+      "rule": "once the reset has passed: not drawn",
+      "source": "Checks/limithistory/main.swift:405",
+      "op": "pace.holds",
+      "input": {
+        "projected": 130,
+        "reachesAt": null,
+        "resetsAt": 1799999990,
+        "percent": 50,
+        "limitResetsAt": 1799999990,
+        "now": 1800000000
+      },
+      "expected": {"holds": false}
+    },
+    {
+      "id": "pacemark-fill-time-passed",
+      "rule": "once the time it said the limit fills has passed: not drawn",
+      "source": "Checks/limithistory/main.swift:406",
+      "op": "pace.holds",
+      "input": {
+        "projected": 130,
+        "reachesAt": 1799999995,
+        "resetsAt": 1800014400,
+        "percent": 50,
+        "limitResetsAt": 1800014400,
+        "now": 1800000000
+      },
+      "expected": {"holds": false}
+    },
+    {
+      "id": "pacemark-no-fill-time",
+      "rule": "no fill time: held to the reset",
+      "source": "Checks/limithistory/main.swift:408",
+      "op": "pace.holds",
+      "input": {
+        "projected": 60,
+        "reachesAt": null,
+        "resetsAt": 1800014400,
+        "percent": 50,
+        "limitResetsAt": 1800014400,
+        "now": 1800000000
+      },
+      "expected": {"holds": true, "over": false}
+    },
+    {
+      "id": "pacemark-no-own-reset",
+      "rule": "a pace with no reset of its own is never drawn (an older record)",
+      "source": "Checks/limithistory/main.swift:409",
+      "op": "pace.holds",
+      "input": {"projected": 50, "resetsAt": null, "percent": 50, "limitResetsAt": 1800014400, "now": 1800000000},
+      "expected": {"holds": false}
+    }
+  ]
+}

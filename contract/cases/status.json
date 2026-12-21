@@ -1,0 +1,980 @@
+{
+  "format": 1,
+  "strength": "informative: cl_audit's own policy about Claude's status feed, not a rule for reading the usage file",
+  "area": "status",
+  "describes": "Claude's own status page feed (status.claude.com summary.json) read into the three parts readers care about, when it is stale, which failed reads it may explain, and the poll's backoff.",
+  "cases": [
+    {
+      "id": "all-operational",
+      "rule": "everything fine: three parts operational, no incident, no problem, no failure reason",
+      "source": "Checks/claudestatus/main.swift:40",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "none", "description": "All Systems Operational"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "operational",
+        "overallText": "All Systems Operational",
+        "claudeCode": "operational",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "degraded-with-incident",
+      "rule": "Claude Code degraded with an open incident: the incident's name, status and start are kept and word the failure reason",
+      "source": "Checks/claudestatus/main.swift:51",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor Service Outage"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "Elevated errors on Claude Code",
+              "status": "investigating",
+              "impact": "minor",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "Claude Code", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor Service Outage",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": {"name": "Elevated errors on Claude Code", "status": "investigating", "startedAt": 1799998200.0},
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "degraded-no-incident",
+      "rule": "a degraded part with no incident listed is worded by the part",
+      "source": "Checks/claudestatus/main.swift:57",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor Service Outage"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor Service Outage",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "major-outage-api",
+      "rule": "a major outage of the API that serves usage: an outage, with the incident that touches it",
+      "source": "Checks/claudestatus/main.swift:78",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "critical", "description": "Major System Outage"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "major_outage",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "API unavailable",
+              "status": "identified",
+              "impact": "critical",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "Claude API (api.anthropic.com)", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "majorOutage",
+        "overallText": "Major System Outage",
+        "claudeCode": "operational",
+        "claudeAI": "operational",
+        "api": "majorOutage",
+        "incident": {"name": "API unavailable", "status": "identified", "startedAt": 1799998200.0},
+        "hasProblem": true,
+        "isOutage": true,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "partial-outage-claude-ai",
+      "rule": "a partial outage of claude.ai alone is a problem (not an outage), worded by the part",
+      "source": "Checks/claudestatus/main.swift:61",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "major", "description": "Partial System Outage"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "partial_outage", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "partialOutage",
+        "overallText": "Partial System Outage",
+        "claudeCode": "operational",
+        "claudeAI": "partialOutage",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "other-components-ignored",
+      "rule": "the overall indicator and parts that are not Claude Code, claude.ai or the API (the Console, the cloud platforms) are not the readers' problem",
+      "source": "Checks/claudestatus/main.swift:67",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "major", "description": "Partial System Outage"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "major_outage",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "partialOutage",
+        "overallText": "Partial System Outage",
+        "claudeCode": "operational",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "maintenance-is-no-problem",
+      "rule": "planned maintenance is not a fault",
+      "source": "Checks/claudestatus/main.swift:79",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "maintenance", "description": "Scheduled Maintenance"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "under_maintenance", "group": false, "position": 1},
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "maintenance",
+        "overallText": "Scheduled Maintenance",
+        "claudeCode": "maintenance",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "renamed-component-is-unknown",
+      "rule": "a renamed or missing component is unknown, never an outage",
+      "source": "Checks/claudestatus/main.swift:86",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "none", "description": "All Systems Operational"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-CodeAssi", "name": "Code Assistant", "status": "major_outage", "group": false, "position": 1}
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "operational",
+        "overallText": "All Systems Operational",
+        "claudeCode": "unknown",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "no-components-all-unknown",
+      "rule": "no components at all: the three parts are unknown, the overall as the page says",
+      "source": "Checks/claudestatus/main.swift:88",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "none", "description": "All Systems Operational"},
+          "components": [],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "operational",
+        "overallText": "All Systems Operational",
+        "claudeCode": "unknown",
+        "claudeAI": "unknown",
+        "api": "unknown",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "unknown-status-word",
+      "rule": "a status word this build does not know is unknown, not a problem",
+      "source": "Checks/claudestatus/main.swift:90",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "banana", "description": "Strange"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "on_fire", "group": false, "position": 1},
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "unknown",
+        "overallText": "Strange",
+        "claudeCode": "unknown",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "group-header-ignored",
+      "rule": "a group header with the part's name is not the component",
+      "source": "Checks/claudestatus/main.swift:92",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "none", "description": "All Systems Operational"},
+          "components": [
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "major_outage", "group": true, "position": 1},
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "operational", "group": false, "position": 1}
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "operational",
+        "overallText": "All Systems Operational",
+        "claudeCode": "operational",
+        "claudeAI": "unknown",
+        "api": "unknown",
+        "incident": null,
+        "hasProblem": false,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "two-entries-worst-wins",
+      "rule": "a part named by several entries takes the worst of them",
+      "source": "Checks/claudestatus/main.swift:94",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor"},
+          "components": [
+            {"id": "c-ClaudeCo", "name": "Claude Code", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code (CLI)",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": []
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor",
+        "claudeCode": "degraded",
+        "claudeAI": "unknown",
+        "api": "unknown",
+        "incident": null,
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "incident-must-touch-a-failing-part",
+      "rule": "an incident is named only if it touches a part that has a problem now (not one on the Console)",
+      "source": "Checks/claudestatus/main.swift:77",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "Console login slow",
+              "status": "investigating",
+              "impact": "minor",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "platform.claude.com", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "resolved-incident-ignored",
+      "rule": "a resolved incident is not named",
+      "source": "Checks/claudestatus/main.swift:77",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "Old trouble",
+              "status": "resolved",
+              "impact": "minor",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "Claude Code", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": null,
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "incident-name-one-line",
+      "rule": "text from outside is made safe to draw: line breaks and runs of spaces become one space",
+      "source": "Checks/claudestatus/main.swift:97",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "Errors  on\nClaude   Code",
+              "status": "investigating",
+              "impact": "minor",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "Claude Code", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": {"name": "Errors on Claude Code", "status": "investigating", "startedAt": 1799998200.0},
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "not-a-summary-bytes",
+      "rule": "bytes that are not JSON are not a status (the poll keeps its last state)",
+      "source": "Checks/claudestatus/main.swift:104",
+      "op": "claude_status.parse",
+      "input": {"feedText": "not json", "now": 1800000000},
+      "expected": null
+    },
+    {
+      "id": "stale-after-30-minutes-edge",
+      "rule": "a status fetched exactly 30 minutes ago still counts",
+      "source": "Checks/claudestatus/main.swift:112",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "Elevated errors on Claude Code",
+              "status": "investigating",
+              "impact": "minor",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "Claude Code", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000,
+        "at": 1800001800
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": {"name": "Elevated errors on Claude Code", "status": "investigating", "startedAt": 1799998200.0},
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": false,
+        "hasProblemText": true,
+        "hasFailureReason": true
+      }
+    },
+    {
+      "id": "stale-after-30-minutes",
+      "rule": "a status older than 30 minutes is old: it says nothing about now (no problem text, no failure reason)",
+      "source": "Checks/claudestatus/main.swift:112",
+      "op": "claude_status.parse",
+      "input": {
+        "feed": {
+          "page": {"id": "p", "name": "Claude"},
+          "status": {"indicator": "minor", "description": "Minor"},
+          "components": [
+            {"id": "c-claudeai", "name": "claude.ai", "status": "operational", "group": false, "position": 1},
+            {
+              "id": "c-platform",
+              "name": "platform.claude.com",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeAP",
+              "name": "Claude API (api.anthropic.com)",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-ClaudeCo",
+              "name": "Claude Code",
+              "status": "degraded_performance",
+              "group": false,
+              "position": 1
+            },
+            {
+              "id": "c-Claudefo",
+              "name": "Claude for Government",
+              "status": "operational",
+              "group": false,
+              "position": 1
+            }
+          ],
+          "incidents": [
+            {
+              "id": "i1",
+              "name": "Elevated errors on Claude Code",
+              "status": "investigating",
+              "impact": "minor",
+              "started_at": "2027-01-15T07:30:00.000Z",
+              "created_at": "2027-01-15T07:30:00.000Z",
+              "components": [{"name": "Claude Code", "status": "degraded_performance"}]
+            }
+          ]
+        },
+        "now": 1800000000,
+        "at": 1800001801
+      },
+      "expected": {
+        "overall": "degraded",
+        "overallText": "Minor",
+        "claudeCode": "degraded",
+        "claudeAI": "operational",
+        "api": "operational",
+        "incident": {"name": "Elevated errors on Claude Code", "status": "investigating", "startedAt": 1799998200.0},
+        "hasProblem": true,
+        "isOutage": false,
+        "stale": true,
+        "hasProblemText": false,
+        "hasFailureReason": false
+      }
+    },
+    {
+      "id": "service-side-ratelimited",
+      "rule": "state rateLimited: busy (429) is the service's side; only a failure on the service's side may be explained by Claude's status",
+      "source": "Checks/claudestatus/main.swift:218",
+      "op": "claude_status.service_side",
+      "input": {"state": "rateLimited"},
+      "expected": {"serviceSide": true}
+    },
+    {
+      "id": "service-side-failed-http-503",
+      "rule": "state failed(\"HTTP 503\"): an HTTP 5xx is the service's side; only a failure on the service's side may be explained by Claude's status",
+      "source": "Checks/claudestatus/main.swift:218",
+      "op": "claude_status.service_side",
+      "input": {"state": "failed(\"HTTP 503\")"},
+      "expected": {"serviceSide": true}
+    },
+    {
+      "id": "service-side-failed-unexpected-reply",
+      "rule": "state failed(\"unexpected reply\"): a reply that was not usage is the service's side; only a failure on the service's side may be explained by Claude's status",
+      "source": "Checks/claudestatus/main.swift:218",
+      "op": "claude_status.service_side",
+      "input": {"state": "failed(\"unexpected reply\")"},
+      "expected": {"serviceSide": true}
+    },
+    {
+      "id": "service-side-failed-offline",
+      "rule": "state failed(\"offline\"): no connection is the Mac's own failure; only a failure on the service's side may be explained by Claude's status",
+      "source": "Checks/claudestatus/main.swift:218",
+      "op": "claude_status.service_side",
+      "input": {"state": "failed(\"offline\")"},
+      "expected": {"serviceSide": false}
+    },
+    {
+      "id": "service-side-expired",
+      "rule": "state expired: a sign-in state is not; only a failure on the service's side may be explained by Claude's status",
+      "source": "Checks/claudestatus/main.swift:218",
+      "op": "claude_status.service_side",
+      "input": {"state": "expired"},
+      "expected": {"serviceSide": false}
+    }
+  ]
+}

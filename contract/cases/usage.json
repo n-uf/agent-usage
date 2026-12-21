@@ -1,0 +1,819 @@
+{
+  "format": 1,
+  "area": "usage",
+  "describes": "Anthropic's usage reply (and Claude Code's get_usage answer, which carries the same body) read into numbers: windows, scoped weeks, credits. A missing number is null, never 0.",
+  "cases": [
+    {
+      "id": "usage-both-windows",
+      "rule": "five_hour and seven_day read as percent and reset time; the reply's own numbers, not rounded",
+      "source": "Checks/reader/main.swift:163",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"utilization": 42, "resets_at": "2027-01-15T10:00:00Z"},
+          "seven_day": {"utilization": 17.5, "resets_at": "2027-01-18T08:00:00Z"}
+        }
+      },
+      "expected": {
+        "fiveHour": 42,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": 17.5,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-iso-fraction",
+      "rule": "an ISO time with fractional seconds keeps them",
+      "source": "Checks/reader/main.swift:163",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"utilization": 10, "resets_at": "2027-01-15T10:00:00.500Z"},
+          "seven_day": {"utilization": 20, "resets_at": "2027-01-18T08:00:00Z"}
+        }
+      },
+      "expected": {
+        "fiveHour": 10,
+        "fiveHourResetsAt": 1800007200.5,
+        "weekly": 20,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-epoch-seconds",
+      "rule": "a reset time given as a number of seconds since 1970",
+      "source": "Checks/reader/main.swift:163",
+      "op": "usage.parse",
+      "input": {"body": {"seven_day": {"utilization": 64, "resets_at": 1800259200}}},
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 64,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-epoch-millis",
+      "rule": "a number above 1e12 is milliseconds",
+      "source": "Checks/reader/main.swift:372",
+      "op": "usage.parse",
+      "input": {"body": {"seven_day": {"utilization": 64, "resets_at": 1800259200000}}},
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 64,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-percent-names",
+      "rule": "the percent may be named utilization, used_percentage or percent",
+      "source": "Checks/reader/main.swift:374",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"used_percentage": 5, "resets_at": "2027-01-15T10:00:00Z"},
+          "seven_day": {"percent": 33, "resets_at": "2027-01-18T08:00:00Z"}
+        }
+      },
+      "expected": {
+        "fiveHour": 5,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": 33,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-missing-five-hour-is-unknown",
+      "rule": "no five_hour: the 5-hour number is unknown (null), never 0",
+      "source": "Checks/reader/main.swift:415",
+      "op": "usage.parse",
+      "input": {"body": {"seven_day": {"utilization": 12, "resets_at": "2027-01-18T08:00:00Z"}}},
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 12,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-missing-week-is-unknown",
+      "rule": "no seven_day: the week is unknown (null)",
+      "source": "Checks/reader/main.swift:163",
+      "op": "usage.parse",
+      "input": {"body": {"five_hour": {"utilization": 30, "resets_at": "2027-01-15T10:00:00Z"}}},
+      "expected": {
+        "fiveHour": 30,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": null,
+        "weeklyResetsAt": null,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-empty-object-is-no-reading",
+      "rule": "an object with no window numbers is no reading at all (null), not zeros",
+      "source": "Checks/reader/main.swift:371",
+      "op": "usage.parse",
+      "input": {"body": {}},
+      "expected": null
+    },
+    {
+      "id": "usage-not-json-is-no-reading",
+      "rule": "a body that is not JSON: no reading",
+      "source": "Checks/reader/main.swift:371",
+      "op": "usage.parse",
+      "input": {"bodyText": "nope"},
+      "expected": null
+    },
+    {
+      "id": "usage-limits-list-ultra",
+      "rule": "the limits[] variant: a week and no session limit listed is a plan with no 5-hour limit (Ultra)",
+      "source": "Checks/reader/main.swift:370",
+      "op": "usage.parse",
+      "input": {
+        "body": {"limits": [{"type": "seven_day", "percent": 12, "resets_at": "2027-01-18T08:00:00Z", "kind": "weekly"}]}
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 12,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": true,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-idle-five-hour-from-endpoint",
+      "rule": "five_hour absent while limits[] lists a session limit: the plan has a 5-hour window but no number is known (the endpoint reader never invents 0)",
+      "source": "Checks/reader/main.swift:401",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 12, "resets_at": "2027-01-18T08:00:00Z"},
+          "limits": [
+            {"kind": "session", "group": "session", "percent": 0, "resets_at": null},
+            {"kind": "weekly_all", "group": "weekly", "percent": 12, "resets_at": "2027-01-18T08:00:00Z"}
+          ]
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 12,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-five-hour-present-never-no-five-hour",
+      "rule": "a five_hour window in the body: noFiveHour stays false even when limits[] has no session entry",
+      "source": "Checks/reader/main.swift:370",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"utilization": 5, "resets_at": "2027-01-15T10:00:00Z"},
+          "seven_day": {"utilization": 6, "resets_at": "2027-01-18T08:00:00Z"},
+          "limits": [{"kind": "weekly_all", "group": "weekly", "percent": 6, "resets_at": "2027-01-18T08:00:00Z"}]
+        }
+      },
+      "expected": {
+        "fiveHour": 5,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": 6,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-scoped-week",
+      "rule": "a model's own weekly limit (Fable): name, percent and reset beside the two windows",
+      "source": "Checks/reader/main.swift:164",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"utilization": 7, "resets_at": "2027-01-15T10:00:00Z"},
+          "seven_day": {"utilization": 64, "resets_at": "2027-01-18T08:00:00Z"},
+          "limits": [
+            {
+              "kind": "weekly_scoped",
+              "percent": 40,
+              "resets_at": "2027-01-18T08:00:00Z",
+              "scope": {"model": {"display_name": "Fable"}}
+            }
+          ]
+        }
+      },
+      "expected": {
+        "fiveHour": 7,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": 64,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [{"name": "Fable", "percent": 40, "resetsAt": 1800259200}],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-scoped-unnamed-dropped",
+      "rule": "a scoped limit that names no model is dropped; other kinds are not scoped limits",
+      "source": "Checks/reader/main.swift:164",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"utilization": 7, "resets_at": "2027-01-15T10:00:00Z"},
+          "seven_day": {"utilization": 64, "resets_at": "2027-01-18T08:00:00Z"},
+          "limits": [{"kind": "weekly_scoped", "percent": 5, "scope": {"model": {}}}, {"kind": "weekly_all", "percent": 9}]
+        }
+      },
+      "expected": {
+        "fiveHour": 7,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": 64,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": null
+      }
+    },
+    {
+      "id": "usage-scoped-without-percent",
+      "rule": "a scoped limit with no percent is kept with a null percent",
+      "source": "Checks/reader/main.swift:164",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "five_hour": {"utilization": 7, "resets_at": "2027-01-15T10:00:00Z"},
+          "seven_day": {"utilization": 64, "resets_at": "2027-01-18T08:00:00Z"},
+          "limits": [
+            {
+              "kind": "weekly_scoped",
+              "resets_at": "2027-01-18T08:00:00Z",
+              "scope": {"model": {"display_name": "Fable"}}
+            }
+          ]
+        }
+      },
+      "expected": {
+        "fiveHour": 7,
+        "fiveHourResetsAt": 1800007200,
+        "weekly": 64,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [{"name": "Fable", "percent": null, "resetsAt": 1800259200}],
+        "credits": null
+      }
+    },
+    {
+      "id": "credits-off",
+      "rule": "credits switched off (the reply carries nulls): a credits object with enabled false and no amounts",
+      "source": "Checks/reader/main.swift:175",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "spend": {
+            "enabled": false,
+            "limit": null,
+            "cap": null,
+            "used": null,
+            "percent": null,
+            "severity": null,
+            "balance": null,
+            "auto_reload": null,
+            "disabled_reason": null,
+            "can_toggle": true
+          },
+          "extra_usage": {
+            "is_enabled": false,
+            "monthly_limit": null,
+            "used_credits": null,
+            "utilization": null,
+            "currency": null,
+            "decimal_places": null,
+            "spend_limit_reached": false,
+            "disabled_reason": null
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": false, "used": null, "cap": null, "currency": null, "out": false}
+      }
+    },
+    {
+      "id": "credits-spend-with-cap",
+      "rule": "spend: used and limit are amount_minor / 10^exponent, in the reply's currency",
+      "source": "Checks/reader/main.swift:165",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "spend": {
+            "enabled": true,
+            "used": {"amount_minor": 420, "currency": "USD", "exponent": 2},
+            "limit": {"amount_minor": 5000}
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": 4.2, "cap": 50, "currency": "USD", "out": false}
+      }
+    },
+    {
+      "id": "credits-spend-cap-key",
+      "rule": "the cap may be under 'cap' instead of 'limit'",
+      "source": "Checks/reader/main.swift:181",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "spend": {
+            "enabled": true,
+            "used": {"amount_minor": 800, "currency": "USD", "exponent": 2},
+            "cap": {"amount_minor": 1000, "currency": "USD", "exponent": 2}
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": 8, "cap": 10, "currency": "USD", "out": false}
+      }
+    },
+    {
+      "id": "credits-spend-no-amounts",
+      "rule": "credits on with no amounts at all: enabled true, amounts unknown (null), never 0",
+      "source": "Checks/reader/main.swift:190",
+      "op": "usage.parse",
+      "input": {"body": {"seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"}, "spend": {"enabled": true}}},
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": null, "cap": null, "currency": null, "out": false}
+      }
+    },
+    {
+      "id": "credits-out-of-credits",
+      "rule": "disabled_reason out_of_credits: out is true, the amounts still show",
+      "source": "Checks/reader/main.swift:186",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "spend": {
+            "enabled": false,
+            "disabled_reason": "out_of_credits",
+            "used": {"amount_minor": 300, "currency": "USD", "exponent": 2},
+            "limit": {"amount_minor": 1000, "currency": "USD", "exponent": 2}
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": false, "used": 3, "cap": 10, "currency": "USD", "out": true}
+      }
+    },
+    {
+      "id": "credits-limit-reached",
+      "rule": "extra_usage.spend_limit_reached true: out is true",
+      "source": "Checks/reader/main.swift:184",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "spend": {
+            "enabled": true,
+            "used": {"amount_minor": 1000, "currency": "USD", "exponent": 2},
+            "limit": {"amount_minor": 1000, "currency": "USD", "exponent": 2}
+          },
+          "extra_usage": {"is_enabled": true, "spend_limit_reached": true}
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": 10, "cap": 10, "currency": "USD", "out": true}
+      }
+    },
+    {
+      "id": "credits-extra-usage-alone",
+      "rule": "extra_usage with no spend: used_credits and monthly_limit are in units of 10^-decimal_places",
+      "source": "Checks/reader/main.swift:194",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "extra_usage": {
+            "is_enabled": true,
+            "monthly_limit": 1000,
+            "used_credits": 640,
+            "decimal_places": 2,
+            "currency": "USD",
+            "spend_limit_reached": false
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": 6.4, "cap": 10, "currency": "USD", "out": false}
+      }
+    },
+    {
+      "id": "credits-extra-usage-no-unit",
+      "rule": "extra_usage without decimal_places: no amounts are taken (the unit is unknown)",
+      "source": "Checks/reader/main.swift:196",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "extra_usage": {"is_enabled": true, "monthly_limit": 1000, "used_credits": 640}
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": null, "cap": null, "currency": null, "out": false}
+      }
+    },
+    {
+      "id": "credits-extra-usage-bad-unit",
+      "rule": "decimal_places that is fractional or outside 0...6: no amounts",
+      "source": "Checks/reader/main.swift:198",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "extra_usage": {
+            "is_enabled": true,
+            "monthly_limit": 1000,
+            "used_credits": 640,
+            "decimal_places": 2.5,
+            "currency": "USD",
+            "spend_limit_reached": false
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": null, "cap": null, "currency": "USD", "out": false}
+      }
+    },
+    {
+      "id": "credits-extra-usage-negative",
+      "rule": "a negative or non-numeric amount is not taken, the other amount still is",
+      "source": "Checks/reader/main.swift:200",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "extra_usage": {
+            "is_enabled": true,
+            "monthly_limit": 1000,
+            "used_credits": -5,
+            "decimal_places": 2,
+            "currency": "USD",
+            "spend_limit_reached": false
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": null, "cap": 10, "currency": "USD", "out": false}
+      }
+    },
+    {
+      "id": "credits-extra-usage-currency-clash",
+      "rule": "extra_usage amounts are never put beside spend's in another currency",
+      "source": "Checks/reader/main.swift:194",
+      "op": "usage.parse",
+      "input": {
+        "body": {
+          "seven_day": {"utilization": 10, "resets_at": "2027-01-18T08:00:00Z"},
+          "spend": {"enabled": true, "used": {"amount_minor": 100, "currency": "USD", "exponent": 2}},
+          "extra_usage": {
+            "is_enabled": true,
+            "monthly_limit": 1000,
+            "used_credits": 640,
+            "decimal_places": 2,
+            "currency": "EUR",
+            "spend_limit_reached": false
+          }
+        }
+      },
+      "expected": {
+        "fiveHour": null,
+        "fiveHourResetsAt": null,
+        "weekly": 10,
+        "weeklyResetsAt": 1800259200,
+        "noFiveHour": false,
+        "scoped": [],
+        "credits": {"enabled": true, "used": 1, "cap": null, "currency": "USD", "out": false}
+      }
+    },
+    {
+      "id": "claude-code-full-answer",
+      "rule": "Claude Code's get_usage answer carries the endpoint's body under rate_limits; model_scoped gives the model limits",
+      "source": "Checks/reader/main.swift:397",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "u1",
+              "response": {
+                "session": {},
+                "rate_limits": {
+                  "five_hour": {"utilization": 30, "resets_at": "2027-01-15T10:00:00Z"},
+                  "seven_day": {"utilization": 45, "resets_at": "2027-01-18T08:00:00Z"},
+                  "model_scoped": [{"display_name": "Fable", "utilization": 40, "resets_at": "2027-01-18T08:00:00Z"}]
+                }
+              }
+            }
+          },
+          {"type": "result"}
+        ]
+      },
+      "expected": {
+        "usage": {
+          "fiveHour": 30,
+          "fiveHourResetsAt": 1800007200,
+          "weekly": 45,
+          "weeklyResetsAt": 1800259200,
+          "noFiveHour": false,
+          "scoped": [{"name": "Fable", "percent": 40, "resetsAt": 1800259200}],
+          "credits": null
+        },
+        "saidNoLimits": false
+      }
+    },
+    {
+      "id": "claude-code-idle-five-hour",
+      "rule": "five_hour null while limits[] lists a session limit: an idle 5-hour window, 0% with no reset time",
+      "source": "Checks/reader/main.swift:407",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "u1",
+              "response": {
+                "session": {},
+                "rate_limits": {
+                  "five_hour": null,
+                  "seven_day": {"utilization": 12, "resets_at": "2027-01-18T08:00:00Z"},
+                  "limits": [
+                    {"kind": "session", "group": "session", "percent": 0, "resets_at": null},
+                    {"kind": "weekly_all", "group": "weekly", "percent": 12, "resets_at": "2027-01-18T08:00:00Z"}
+                  ]
+                }
+              }
+            }
+          },
+          {"type": "result"}
+        ]
+      },
+      "expected": {
+        "usage": {
+          "fiveHour": 0,
+          "fiveHourResetsAt": null,
+          "weekly": 12,
+          "weeklyResetsAt": 1800259200,
+          "noFiveHour": false,
+          "scoped": [],
+          "credits": null
+        },
+        "saidNoLimits": false
+      }
+    },
+    {
+      "id": "claude-code-real-number-no-reset",
+      "rule": "a real 5-hour number with no reset time is kept as it is, not turned into 0",
+      "source": "Checks/reader/main.swift:413",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "u1",
+              "response": {
+                "session": {},
+                "rate_limits": {
+                  "five_hour": {"utilization": 30},
+                  "seven_day": {"utilization": 12, "resets_at": "2027-01-18T08:00:00Z"},
+                  "limits": [
+                    {"kind": "session", "group": "session", "percent": 0, "resets_at": null},
+                    {"kind": "weekly_all", "group": "weekly", "percent": 12, "resets_at": "2027-01-18T08:00:00Z"}
+                  ]
+                }
+              }
+            }
+          },
+          {"type": "result"}
+        ]
+      },
+      "expected": {
+        "usage": {
+          "fiveHour": 30,
+          "fiveHourResetsAt": null,
+          "weekly": 12,
+          "weeklyResetsAt": 1800259200,
+          "noFiveHour": false,
+          "scoped": [],
+          "credits": null
+        },
+        "saidNoLimits": false
+      }
+    },
+    {
+      "id": "claude-code-no-limits-list-unknown",
+      "rule": "no limits[] and no five_hour: the 5-hour number is unknown, not 0",
+      "source": "Checks/reader/main.swift:415",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "u1",
+              "response": {"session": {}, "rate_limits": {"seven_day": {"utilization": 12, "resets_at": "2027-01-18T08:00:00Z"}}}
+            }
+          },
+          {"type": "result"}
+        ]
+      },
+      "expected": {
+        "usage": {
+          "fiveHour": null,
+          "fiveHourResetsAt": null,
+          "weekly": 12,
+          "weeklyResetsAt": 1800259200,
+          "noFiveHour": false,
+          "scoped": [],
+          "credits": null
+        },
+        "saidNoLimits": false
+      }
+    },
+    {
+      "id": "claude-code-ultra",
+      "rule": "five_hour null and no session limit listed: the plan has no 5-hour window",
+      "source": "Checks/reader/main.swift:420",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {
+            "type": "control_response",
+            "response": {
+              "subtype": "success",
+              "request_id": "u1",
+              "response": {
+                "session": {},
+                "rate_limits": {
+                  "five_hour": null,
+                  "seven_day": {"utilization": 12, "resets_at": "2027-01-18T08:00:00Z"},
+                  "limits": [{"kind": "weekly_all", "group": "weekly", "percent": 12, "resets_at": "2027-01-18T08:00:00Z"}]
+                }
+              }
+            }
+          },
+          {"type": "result"}
+        ]
+      },
+      "expected": {
+        "usage": {
+          "fiveHour": null,
+          "fiveHourResetsAt": null,
+          "weekly": 12,
+          "weeklyResetsAt": 1800259200,
+          "noFiveHour": true,
+          "scoped": [],
+          "credits": null
+        },
+        "saidNoLimits": false
+      }
+    },
+    {
+      "id": "claude-code-error-answer",
+      "rule": "an error answer is no reading and not 'no limits'",
+      "source": "Checks/reader/main.swift:427",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {"type": "control_response", "response": {"subtype": "error", "request_id": "u1"}},
+          {"type": "result"}
+        ]
+      },
+      "expected": {"usage": null, "saidNoLimits": false}
+    },
+    {
+      "id": "claude-code-null-rate-limits",
+      "rule": "a success with rate_limits null: no reading, and it says the account has no limits (supporting evidence for 'no plan')",
+      "source": "Checks/reader/main.swift:1026",
+      "op": "usage.claude_code",
+      "input": {
+        "requestId": "u1",
+        "lines": [
+          {"type": "system", "subtype": "init"},
+          {
+            "type": "control_response",
+            "response": {"subtype": "success", "request_id": "u1", "response": {"session": {}, "rate_limits": null}}
+          },
+          {"type": "result"}
+        ]
+      },
+      "expected": {"usage": null, "saidNoLimits": true}
+    }
+  ]
+}

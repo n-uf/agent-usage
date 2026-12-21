@@ -1,0 +1,432 @@
+{
+  "format": 1,
+  "strength": "normative, except the reader.script cases (the race-* ones), which are cl_audit's own policy: informative",
+  "area": "seats",
+  "describes": "Seat identity: an account id plus an organisation id. The one owner rule (case never counts; a personal plan and a Team seat on one login are two seats), the seat key, one account counted once however many profiles share it, and how the reader holds a reading until its account is known.",
+  "cases": [
+    {
+      "id": "key-lower-case",
+      "rule": "a seat's key is the account id and the organisation id in lower case, joined by /",
+      "source": "Checks/capacity/main.swift:201",
+      "op": "seat.key",
+      "input": {"account": "ACCT-TEST-1", "organization": "ORG-TEST-1"},
+      "expected": "acct-test-1/org-test-1"
+    },
+    {
+      "id": "key-no-organisation",
+      "rule": "no organisation recorded is an empty organisation part",
+      "source": "Checks/capacity/main.swift:201",
+      "op": "seat.key",
+      "input": {"account": "acct-test-1", "organization": null},
+      "expected": "acct-test-1/"
+    },
+    {
+      "id": "compare-same-ids-any-case",
+      "rule": "the same account and organisation ids in any case are one seat",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:79",
+      "op": "seat.compare",
+      "input": {
+        "a": {"account": "acct-test-1", "organization": "org-test-1"},
+        "b": {"account": "ACCT-TEST-1", "organization": "ORG-TEST-1"}
+      },
+      "expected": {"compare": "seat", "sameAccount": true}
+    },
+    {
+      "id": "compare-personal-vs-team",
+      "rule": "one account id in two organisations is two seats: usage limits belong to the seat",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:79",
+      "op": "seat.compare",
+      "input": {
+        "a": {"account": "acct-test-1", "email": "ann@example.com", "organization": "org-personal-test"},
+        "b": {"account": "acct-test-1", "email": "ann@example.com", "organization": "org-team-test"}
+      },
+      "expected": {"compare": "different", "sameAccount": false}
+    },
+    {
+      "id": "compare-org-on-one-side-only",
+      "rule": "an organisation only one side names: the same account, maybe another seat; not 'the same' for the owner rule",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:79",
+      "op": "seat.compare",
+      "input": {"a": {"account": "acct-test-1", "organization": "org-test-1"}, "b": {"account": "acct-test-1"}},
+      "expected": {"compare": "seatNotKnown", "sameAccount": false}
+    },
+    {
+      "id": "compare-ids-differ-same-address",
+      "rule": "when both have an id the ids decide: another account on the same address is another account",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:79",
+      "op": "seat.compare",
+      "input": {
+        "a": {"account": "acct-test-1", "email": "wu@example.com"},
+        "b": {"account": "acct-test-2", "email": "wu@example.com"}
+      },
+      "expected": {"compare": "different", "sameAccount": false}
+    },
+    {
+      "id": "compare-by-address-when-no-ids",
+      "rule": "with no id on a side the address decides, in any case",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:79",
+      "op": "seat.compare",
+      "input": {"a": {"email": "Ann@Example.com"}, "b": {"email": "ann@example.com"}},
+      "expected": {"compare": "seat", "sameAccount": true}
+    },
+    {
+      "id": "compare-no-address-no-id",
+      "rule": "nothing to compare is never the same",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:79",
+      "op": "seat.compare",
+      "input": {"a": {}, "b": {}},
+      "expected": {"compare": "different", "sameAccount": false}
+    },
+    {
+      "id": "owner-rule-address-only-side",
+      "rule": "one side known by its address only (typed) is matched by the address, even where the seats could not be told apart",
+      "source": "Vendor/cl_kit/Checks/core/main.swift:52",
+      "op": "seat.compare",
+      "input": {
+        "a": {"email": "ann@example.com"},
+        "b": {"account": "acct-test-1", "email": "ANN@example.com", "organization": "org-test-1"}
+      },
+      "expected": {"compare": "seatNotKnown", "sameAccount": true}
+    },
+    {
+      "id": "group-shared-seat-counts-once",
+      "rule": "several profiles on one seat (ids in any case) are one account, listed once with all its profiles",
+      "source": "Checks/capacity/main.swift:201",
+      "op": "seat.group",
+      "input": {
+        "profiles": [
+          {"id": "p1", "name": "Work", "seat": {"account": "acct-test-1", "organization": "org-test-1"}},
+          {"id": "p2", "name": "Work copy", "seat": {"account": "ACCT-TEST-1", "organization": "ORG-TEST-1"}},
+          {"id": "p3", "name": "Main", "seat": {"account": "acct-test-2"}}
+        ]
+      },
+      "expected": {
+        "count": 2,
+        "accounts": [{"key": "acct-test-1/org-test-1", "profiles": ["p1", "p2"]}, {"key": "acct-test-2/", "profiles": ["p3"]}]
+      }
+    },
+    {
+      "id": "group-personal-and-team-are-two",
+      "rule": "the same account id in two organisations is two accounts",
+      "source": "Checks/capacity/main.swift:210",
+      "op": "seat.group",
+      "input": {
+        "profiles": [
+          {"id": "p1", "name": "P1", "seat": {"account": "acct-test-1", "organization": "org-personal-test"}},
+          {"id": "p2", "name": "P2", "seat": {"account": "acct-test-1", "organization": "org-team-test"}}
+        ]
+      },
+      "expected": {
+        "count": 2,
+        "accounts": [
+          {"key": "acct-test-1/org-personal-test", "profiles": ["p1"]},
+          {"key": "acct-test-1/org-team-test", "profiles": ["p2"]}
+        ]
+      }
+    },
+    {
+      "id": "group-no-org-joins-the-only-seat",
+      "rule": "a seat that records no organisation joins the one group that has its account id",
+      "source": "Checks/capacity/main.swift:213",
+      "op": "seat.group",
+      "input": {
+        "profiles": [
+          {"id": "p1", "name": "P1", "seat": {"account": "acct-test-1", "organization": "org-test-1"}},
+          {"id": "p3", "name": "P3", "seat": {"account": "acct-test-1"}}
+        ]
+      },
+      "expected": {"count": 1, "accounts": [{"key": "acct-test-1/org-test-1", "profiles": ["p1", "p3"]}]}
+    },
+    {
+      "id": "group-no-org-first",
+      "rule": "...whichever profile comes first",
+      "source": "Checks/capacity/main.swift:215",
+      "op": "seat.group",
+      "input": {
+        "profiles": [
+          {"id": "p3", "name": "P3", "seat": {"account": "acct-test-1"}},
+          {"id": "p1", "name": "P1", "seat": {"account": "acct-test-1", "organization": "org-test-1"}}
+        ]
+      },
+      "expected": {"count": 1, "accounts": [{"key": "acct-test-1/org-test-1", "profiles": ["p3", "p1"]}]}
+    },
+    {
+      "id": "group-no-org-with-two-seats-stays-alone",
+      "rule": "with two organisations holding the account id, a seat with none stays its own account",
+      "source": "Checks/capacity/main.swift:217",
+      "op": "seat.group",
+      "input": {
+        "profiles": [
+          {"id": "p1", "name": "P1", "seat": {"account": "acct-test-1", "organization": "org-test-1"}},
+          {"id": "p2", "name": "P2", "seat": {"account": "acct-test-1", "organization": "org-test-2"}},
+          {"id": "p3", "name": "P3", "seat": {"account": "acct-test-1"}}
+        ]
+      },
+      "expected": {
+        "count": 3,
+        "accounts": [
+          {"key": "acct-test-1/org-test-1", "profiles": ["p1"]},
+          {"key": "acct-test-1/org-test-2", "profiles": ["p2"]},
+          {"key": "acct-test-1/", "profiles": ["p3"]}
+        ]
+      }
+    },
+    {
+      "id": "group-no-account-is-its-own",
+      "rule": "a profile with no account is never merged with another",
+      "source": "Checks/capacity/main.swift:223",
+      "op": "seat.group",
+      "input": {"profiles": [{"id": "p1", "name": "P1"}, {"id": "p2", "name": "P2"}]},
+      "expected": {"count": 2, "accounts": [{"profiles": ["p1"]}, {"profiles": ["p2"]}]}
+    },
+    {
+      "id": "belongs-same-any-case",
+      "rule": "a clue seat is the profile's own account by the owner rule: ids in any case",
+      "source": "Checks/reader/main.swift:833",
+      "op": "reader.belongs",
+      "input": {
+        "linked": {"account": "acct-test-1", "organization": "org-test-1"},
+        "clue": {"seat": {"account": "ACCT-TEST-1", "organization": "ORG-TEST-1", "email": "other@example.com"}}
+      },
+      "expected": "same"
+    },
+    {
+      "id": "belongs-other-account",
+      "rule": "another account id: other",
+      "source": "Checks/reader/main.swift:831",
+      "op": "reader.belongs",
+      "input": {
+        "linked": {"account": "acct-test-1", "organization": "org-test-1"},
+        "clue": {"seat": {"account": "acct-test-2", "organization": "org-test-1"}}
+      },
+      "expected": "other"
+    },
+    {
+      "id": "belongs-clue-names-nothing",
+      "rule": "a clue that names no seat: unknown",
+      "source": "Checks/reader/main.swift:831",
+      "op": "reader.belongs",
+      "input": {"linked": {"account": "acct-test-1", "organization": "org-test-1"}, "clue": {"seat": null}},
+      "expected": "unknown"
+    },
+    {
+      "id": "belongs-profile-not-linked",
+      "rule": "a profile linked to no account has nothing to compare with",
+      "source": "Checks/reader/main.swift:831",
+      "op": "reader.belongs",
+      "input": {"linked": null, "clue": {"seat": {"account": "acct-test-2", "organization": "org-test-1"}}},
+      "expected": "notLinked"
+    },
+    {
+      "id": "belongs-address-any-case",
+      "rule": "an address clue is compared with the expected address in any case",
+      "source": "Checks/reader/main.swift:838",
+      "op": "reader.belongs",
+      "input": {
+        "linked": {"account": "acct-test-1", "organization": "org-test-1"},
+        "clue": {"address": "ANN@example.com", "expected": "ann@example.com"}
+      },
+      "expected": "same"
+    },
+    {
+      "id": "belongs-address-other",
+      "rule": "another address: other",
+      "source": "Checks/reader/main.swift:838",
+      "op": "reader.belongs",
+      "input": {
+        "linked": {"account": "acct-test-1", "organization": "org-test-1"},
+        "clue": {"address": "bob@example.com", "expected": "ann@example.com"}
+      },
+      "expected": "other"
+    },
+    {
+      "id": "race-reading-held-until-account-known",
+      "rule": "a reading whose token's account is not known yet is held (not shown); when the account comes back it is taken, with its account id and organisation id",
+      "source": "Checks/reader/main.swift:511",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {"event": "usage", "key": "k1", "weekly": 30, "observe": true},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0,
+            "observe": true
+          }
+        ]
+      },
+      "expected": {
+        "observed": [
+          {"held": true, "weekly": null, "numbersOwner": null},
+          {
+            "held": false,
+            "weekly": 30,
+            "numbersOwner": "ann@example.com",
+            "numbersAccount": "acct-test-1",
+            "numbersOrganization": "org-test-1",
+            "unconfirmed": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "race-second-reading-unconfirmed",
+      "rule": "the second reading still without an account is shown as 'account not confirmed' (numbers, no owner); the account arriving later confirms them",
+      "source": "Checks/reader/main.swift:778",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {"event": "usage", "key": "k1", "weekly": 50, "observe": true},
+          {"event": "usage", "key": "k1", "weekly": 60, "observe": true},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0,
+            "observe": true
+          }
+        ]
+      },
+      "expected": {
+        "observed": [
+          {"held": true, "weekly": null},
+          {"held": false, "unconfirmed": true, "weekly": 60, "numbersOwner": null},
+          {"unconfirmed": false, "weekly": 60, "numbersOwner": "ann@example.com"}
+        ]
+      }
+    },
+    {
+      "id": "race-organisation-only-with-account-id",
+      "rule": "an organisation id is kept only together with the account id: a lookup that names an organisation but no account id gives neither",
+      "source": "Checks/reader/main.swift:938",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {"event": "lookup", "key": "k1", "email": "ann@example.com", "organization": "org-test-1"},
+          {"event": "usage", "key": "k1", "weekly": 30}
+        ]
+      },
+      "expected": {
+        "final": {
+          "numbersOwner": "ann@example.com",
+          "numbersAccount": null,
+          "numbersOrganization": null,
+          "unconfirmed": false,
+          "weekly": 30
+        }
+      }
+    },
+    {
+      "id": "race-lookup-outage-keeps-confirmed-owner",
+      "rule": "a token whose account was confirmed keeps it through an account lookup outage",
+      "source": "Checks/reader/main.swift:770",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage", "key": "k1", "weekly": 30},
+          {"event": "lookup_failed"},
+          {"event": "usage", "key": "k1", "weekly": 31}
+        ]
+      },
+      "expected": {
+        "final": {
+          "numbersOwner": "ann@example.com",
+          "numbersAccount": "acct-test-1",
+          "unconfirmed": false,
+          "weekly": 31,
+          "held": false
+        }
+      }
+    },
+    {
+      "id": "race-folder-signs-in-elsewhere",
+      "rule": "the folder signed in to another account: the old account's numbers, owner and sign-in all go, and the reader starts again",
+      "source": "Checks/reader/main.swift:782",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "lookup",
+            "key": "k1",
+            "email": "ann@example.com",
+            "account": "acct-test-1",
+            "organization": "org-test-1",
+            "at": 0
+          },
+          {"event": "usage", "key": "k1", "weekly": 30},
+          {
+            "event": "folder_signed_in",
+            "seat": {"account": "acct-test-2", "organization": "org-test-9", "email": "bob@example.com"}
+          }
+        ]
+      },
+      "expected": {
+        "final": {
+          "state": "idle",
+          "weekly": null,
+          "numbersOwner": null,
+          "numbersAccount": null,
+          "numbersOrganization": null,
+          "held": false,
+          "unconfirmed": false,
+          "backoffSeconds": 0,
+          "nextTryAfterSeconds": null
+        }
+      }
+    },
+    {
+      "id": "race-answer-asked-before-the-change-is-dropped",
+      "rule": "an answer asked for before the folder changed account belongs to the old account: dropped",
+      "source": "Checks/reader/main.swift:782",
+      "op": "reader.script",
+      "input": {
+        "pollSeconds": 300,
+        "linked": {"account": "acct-test-1", "organization": "org-test-1", "email": "ann@example.com"},
+        "steps": [
+          {"event": "tick"},
+          {"event": "sign_in", "key": "k1"},
+          {
+            "event": "folder_signed_in",
+            "seat": {"account": "acct-test-2", "organization": "org-test-9", "email": "bob@example.com"},
+            "at": 100
+          },
+          {"event": "usage", "key": "k1", "weekly": 30, "asked": 50, "at": 120}
+        ]
+      },
+      "expected": {"final": {"weekly": null, "held": false, "numbersOwner": null}}
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+repository: n-uf/cl_audit (local checkout /opt/projects/n-uf/cl_audit)
+commit: 3bc8f6ee7e9357fc577a540a1577b9d39155352e
+committed: 2026-12-20T02:54:11-08:00
+subject: contract: README for the clock, record.decode keys, strengths and the run line
+copied verbatim:
+  Contract/cases/*.json   -> contract/cases/
+  Contract/README.md      -> contract/README.md
+  docs/contract/usage-file.md -> contract/usage-file.md   (the spec the cases belong to)
+reference harness (not copied): Checks/contract/main.swift
+Never edit the copies by hand: to take a newer contract, copy again and update this file.
