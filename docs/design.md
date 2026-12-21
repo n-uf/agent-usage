@@ -38,33 +38,41 @@ the token, the path of `claude`, the folder of the cache and the time.
 | `decimal` | `Decimal`, an exact base-10 number for credits and spend. Never a float; unknown is `None`, not 0. |
 | `time` | Epoch seconds as `f64`, the contract clock, ISO 8601 parsing without a dependency. |
 | `json` | Small readers over `serde_json::Value` (a wrong type is "absent", strict readers for the record). |
-| `usage` | Reading the usage endpoint's answer (windows, scoped weeks, `extra_usage` with `decimal_places`, `spend`, `out_of_credits`) and Claude Code's `get_usage` lines; the profile reply's ids and email. |
-| `plan` | Plan facts from the profile reply (paid, none, unclear) and plan size (weekly multiple of Pro, team). |
+| `claude::usage` | Reading the usage endpoint's answer (windows, scoped weeks, `extra_usage` with `decimal_places`, `spend`, `out_of_credits`) and Claude Code's `get_usage` lines; the profile reply's ids and email. Takes `now` and a `Source`. |
+| `claude::plan` | Plan facts from the profile reply (paid, none, unclear) and plan size (weekly multiple of Pro, team). |
 | `identity` | The one seat rule: comparing identities, seat keys, grouping profiles so a seat counts once. |
 | `limits` | Numbers whose reset passed, full (100% rounded half away from zero), the blocker, refusals, the week-only row rule, fresh and grey ages from the read interval. |
 | `pace` | Least-squares pace of a limit over the newest reset window and the mark that says it holds. |
 | `headline` | What a reader may show: other account's numbers, expired or no plan, unconfirmed owners, fresh vs last known, stale tier. |
 | `record` | The status file: strict decode, "current at now", shown record. |
-| `reader` | The timing state machine: events in, actions out. 429 backoff, rejected sign-ins, lookup backoff, renewals, sign-in races. |
-| `status` | status.claude.com summary parsing and the poll backoff. |
-| `eval` | The `eval(op, json) -> json` dispatcher, `Error`, `OPS`. |
+| `claude::reader` | The timing state machine: events in, actions out; its state is private, read through getters, and goes to JSON and back (`snapshot` / `restore`). 429 backoff, rejected sign-ins, lookup backoff, renewals, sign-in races. |
+| `claude::status` | status.claude.com summary parsing and the poll backoff. |
+| `contract`, `host` | The two JSON surfaces, below. |
 
-## The `eval` boundary
+## The two `eval` surfaces
 
 ```rust
-pub fn eval(op: &str, input: &serde_json::Value) -> Result<serde_json::Value, Error>
+agent_usage_model::contract::eval(op, &input) -> Result<Value, Error>   // the test surface
+agent_usage_model::host::eval(op, &input)     -> Result<Value, Error>   // the production surface
 ```
 
-`eval` implements exactly the contract's 22 operation names and output shapes
-(`contract/README.md`). It is a thin layer: it reads the input object, calls the typed API,
-writes the output. It holds no rule of its own. It is the surface the FFI and WASM builds will
-expose, so a host in any language needs one function and JSON.
+`docs/model.md` is the reference for both and for the typed API (it is written beside the
+model; this page only places it).
 
-- An unknown operation is `Error::UnknownOp`.
-- A word the contract does not know (a `mode`, `limit`, `refusedOn`, `failure`, script
-  `event`) is `Error::BadInput`, never a silent default.
-- A `reader.script` whose steps go back in time, or whose `asked` is after its `at`, is an error.
-- Where an operation needs a clock and the input names none, it is 1800000000.
+- **`contract::eval`** is exactly the contract's 22 operations and output shapes
+  (`contract/README.md`): a missing `now` is 1800000000, numbers read from a reply carry the
+  source word "contract", and the reader is reachable only as `reader.script`. It is what the
+  181 cases run and is **not on the C ABI**.
+- **`host::eval`** is what the C ABI (`au_eval`) and a WASM build expose. The clock is the
+  caller's: `now` is required wherever a time is judged or a reading is made, and `source`
+  wherever numbers are read; a call without them is `Error::BadInput`. A reading carries
+  `fetchedAt`, `source` and its two windows. It adds `reader.new` and `reader.handle`, and
+  `host::ReaderHandle` is the typed form behind `au_reader_*`.
+- An unknown operation is `Error::UnknownOp`; a word the contract does not know is
+  `Error::BadInput`, never a silent default.
+- `Source` is an enum (`Endpoint`, `ClaudeCode`, `StatusLine`, `Other(word)`) whose words are
+  `endpoint`, `Claude Code`, `status line` and the host's own; money is an exact decimal as text.
+- Public enums are `non_exhaustive`: a caller matches with a `_` arm.
 
 ```mermaid
 sequenceDiagram
@@ -81,12 +89,12 @@ sequenceDiagram
 
 | Swift (cl_audit) | Rust module |
 | --- | --- |
-| `Sources/UsageParser.swift` | `usage` |
-| `Sources/PlanFacts.swift` | `plan` |
+| `Sources/UsageParser.swift` | `claude::usage` |
+| `Sources/PlanFacts.swift` | `claude::plan` |
 | `Sources/Reading.swift`, `Sources/Capacity.swift` | `model`, `identity` (seat counting) |
-| `Sources/ReaderMachine.swift` | `reader` |
+| `Sources/ReaderMachine.swift` | `claude::reader` |
 | `Sources/StatusRecord.swift` | `record` |
-| `Sources/ClaudeStatus.swift` (and `ClaudeStatusPoller.backoff`) | `status` |
+| `Sources/ClaudeStatus.swift` (and `ClaudeStatusPoller.backoff`) | `claude::status` |
 | `Sources/LimitHistory.swift` | `pace` |
 | `Sources/Reader.swift` (`SharedReads.key`) | `identity::seat_key` |
 | `Vendor/cl_kit/Core/Limits.swift` | `limits` |
@@ -94,7 +102,7 @@ sequenceDiagram
 | `Vendor/cl_kit/Core/Headline.swift` | `headline` |
 | `Vendor/cl_kit/Core/Pace.swift` | `pace` |
 | `Vendor/cl_kit/Core/Display.swift` (the stale tier only) | `headline::tier` |
-| `Checks/contract/main.swift` | `eval` (the ops) and `tests/contract.rs` (the comparison) |
+| `Checks/contract/main.swift` | `contract::eval` (the ops) and `tests/contract.rs` (the comparison) |
 
 ## Decisions
 
@@ -313,7 +321,7 @@ readers ignore:
   "noFiveHour": false,
   "scoped": [{ "name": "Lab", "percent": 7, "resets": 1800400000 }],
   "credits": { "enabled": true, "used": 4.2, "cap": 50, "currency": "USD", "out": false },
-  "source": "Anthropic",
+  "source": "endpoint",
   "nextTry": 1800000420,
   "numbersAccount": "acct-1", "numbersOrganization": "org-1",
   "cache": { "version": 1, "key": "acct-1/org-1", "writtenAt": 1800000001.25 }
@@ -352,7 +360,8 @@ flowchart TD
   has). A failure entry carries the previous numbers and their `updatedAt` along, so a
   failed attempt does not blank what is known; an `ok` entry older than the reader's own
   reading is not served to it.
-- On a lock timeout the machine is told `failed("busy elsewhere")`: no `claude` ask, no
+- On a lock timeout the machine is told `Failure::Network("busy elsewhere")` (the state word
+  `failed("busy elsewhere")`): no `claude` ask, no
   request. On the wire it is the outcome `busyElsewhere`, and the credential is read only
   once the lock is held, so a host sees no keychain prompt for a read that is not made.
 - `au_claude_read` answers `nextTry` and `backoffSecs` after a busy answer and takes the
@@ -374,7 +383,10 @@ tested without a C compiler) or the model.
 | --- | --- |
 | `const char *au_version(void)` | the version; static, never `NULL`, never freed |
 | `void au_free(char *)` | releases any returned string; `NULL` is fine |
-| `char *au_eval(op, input_json)` | the contract operations; **the contract/test surface**, not the production one (some fix the clock and source) |
+| `char *au_eval(op, input_json)` | `host::eval`: the model's rules with the host's clock (`now`, and `source` where numbers are read, are required) |
+| `AuReader *au_reader_new(config_json, char **error)`, `au_reader_restore(snapshot_json, char **error)` | a reader over `host::ReaderHandle`; `NULL` and the error object in `*error` when the input is not usable |
+| `char *au_reader_handle(reader, event_json)` | one event in, `{actions, state, failing, inFlight}` out; a bad event leaves the reader unchanged |
+| `char *au_reader_snapshot(reader)`, `void au_reader_free(reader)` | the whole state as JSON to keep and restore; release |
 | `char *au_claude_read(request_json, const AuHost *host)` | one direct read: sign-in and network from the host's callbacks, usage, optionally profile and plan; optional shared cache |
 | `void au_http_respond(sink, status, body, len)`, `void au_http_fail(sink, kind, words)` | the host's answer inside its `http` callback; the body is copied and cut at `max_body` |
 | `char *au_claude_ask(request_json)` | the `claude` fallback |
@@ -404,10 +416,12 @@ tested without a C compiler) or the model.
 - Panics never cross: every entry point is in `catch_unwind`, which needs unwinding, so the
   release profile is `opt-level = "z"`, `lto`, `codegen-units = 1`, `strip` and
   **`panic = "unwind"`** (never `abort`).
-- TODO(reader-handle): the stateful reader (`au_reader_new`, `au_reader_handle`,
-  `au_reader_snapshot`, `au_reader_restore`, `au_reader_free`) is waiting for the model's
-  host API (a reader handle with JSON events and actions and snapshot/restore). It is not
-  written against `ReaderMachine`'s public fields.
+- **The reader decides, the host performs.** `au_reader_*` wraps `host::ReaderHandle`, a pure
+  state machine: the host gives it events as JSON (`{"event": "tick", "now": ...}`), performs
+  the actions it answers with (`readSignIn`, `fetchUsage`, `askThroughClaude`, ...) using
+  `au_claude_read`, `au_claude_ask` and its own code, and feeds the results back as events.
+  A handle's calls are serialised; its state can be kept as text and restored.
+  (`agent_usage_collect::Driver` is the same loop run for a Rust host, with the I/O done.)
 
 ## Judgement calls (stage 2)
 
@@ -426,10 +440,15 @@ tested without a C compiler) or the model.
   reusing another's reading in memory) is replaced by the cache, which also works across
   processes. Alerts, renewal, the status-line file, `SignInWatch` and the Keychain reads are
   the host's: the driver returns their actions.
-- **The driver reads the machine's public fields** (`state`, `usage`, `next_fetch`,
-  `generation`, ...); it will move to the model's host API when that lands.
+- **The driver reads the machine through its getters** (`state()`, `usage()`, `next_fetch()`,
+  `generation()`, ...) and feeds it only through `handle`.
+- **The state words a failure is shared under** are the model's (`FetchState::word`, which
+  escapes the reason as Swift does). The model has no reader for them yet, so the collector
+  reads them back itself (`failure_of_state`); it should move into the model.
+- **`Seat::same_account` has no cross-provider test** because `Provider` has one variant; the
+  rule (the provider is compared first) is in the code and the test pins the rest.
 
 ## Next
 
-1. The reader handle in the C ABI (above), once the model's host API exists.
-2. More providers behind `Provider` (only `Claude` today).
+1. More providers behind `Provider` (only `Claude` today).
+2. A word reader for `FetchState` in the model, so the collector's `failure_of_state` goes.

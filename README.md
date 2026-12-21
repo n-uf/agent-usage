@@ -18,7 +18,7 @@ all of them.
 | --- | --- | --- |
 | `agent-usage-model` | built (stage 1) | The pure model: types, parsing of replies, identity and seat counting, stale / full / pace verdicts, the reader's timing state machine, the Claude status page. |
 | `agent-usage-collect` | built (stage 2) | The machine side: the Claude usage and profile requests over a `Transport` (default `ureq` + rustls/ring), the `claude` CLI fallback, a secret-free shared cache with an OS file lock, and a `Driver` that runs the model's reader state machine. The token comes from the host through `Credentials`; nothing here reads one. |
-| `agent-usage-ffi` | built (stage 2) | A C ABI static library (`libagent_usage.a`, `agent_usage.h`, a module map) so the Swift app can call the Rust core: `au_eval`, the collector calls and a credential callback. |
+| `agent-usage-ffi` | built (stage 2) | A C ABI static library (`libagent_usage.a`, `agent_usage.h`, a module map) so the Swift app can call the Rust core: `au_eval`, the reader as a handle (`au_reader_*`), the collector calls, and a host with a credential callback and a network callback. |
 
 ## The one rule: the model never does I/O
 
@@ -50,16 +50,21 @@ Typed use from Rust:
 use agent_usage_model::{limits, usage};
 ```
 
-Or through the single boundary, which takes an operation name and a JSON value and returns JSON:
+Or through the single boundary, which takes an operation name and a JSON value and returns JSON.
+The host's clock is always an argument:
 
 ```rust
-let out = agent_usage_model::eval("limit.full", &serde_json::json!({ "percent": 100 }))?;
+let out = agent_usage_model::host::eval(
+    "limit.full",
+    &serde_json::json!({ "percent": 100, "mode": "display", "now": 1_800_000_000 }),
+)?;
 ```
 
-The 22 operations and their shapes are defined in [`contract/README.md`](contract/README.md).
-`agent_usage_model::OPS` lists them. `eval` is the contract and test surface: some operations
-fix the clock and the source, and the reader is reachable only as the synthetic
-`reader.script`. Production reading goes through the collector.
+`host::eval` is the production surface (the C ABI's `au_eval`): `now` is required wherever a
+time is judged and `source` wherever numbers are read, and it adds a reader as a handle
+(`reader.new`, `reader.handle`, `host::ReaderHandle`). `contract::eval` is the test surface:
+the 22 operations of [`contract/README.md`](contract/README.md) with their fixed clock, run by
+the 181 cases. Both are described in [`docs/model.md`](docs/model.md).
 
 Reading usage from the machine, from Rust (the host supplies the token and `now`):
 
@@ -94,9 +99,10 @@ cargo build -p agent-usage-model --target wasm32-unknown-unknown --release
 ```
 
 `crates/agent-usage-model/tests/contract.rs` runs every file in `contract/cases/` through
-`eval` and compares with cl_audit's rules (only the keys the case names are checked, an absent
-key equals null, numbers match within 1e-6). It prints a count per file and fails on any
-mismatch, on a duplicate id, on an operation no case uses and on one `eval` does not implement.
+`contract::eval` and compares with cl_audit's rules (only the keys the case names are checked,
+an absent key equals null, numbers match within 1e-6). It prints a count per file and fails on
+any mismatch, on a duplicate id, on an operation no case uses and on one `eval` does not
+implement.
 
 The collector's tests use fakes only: a fake transport for every outcome class (200, 401, 403,
 429, 5xx, offline, garbage), a fake `claude` shell script
@@ -129,8 +135,9 @@ update `SOURCE`. If a case looks wrong, report it to cl_audit.
 
 ## More
 
-[`docs/design.md`](docs/design.md): module map, the `eval` boundary, where each Swift file went,
-and the decisions made.
+[`docs/design.md`](docs/design.md): module map, the two `eval` surfaces, the collector, the
+shared cache, the C ABI, where each Swift file went, and the decisions made.
+[`docs/model.md`](docs/model.md): the model crate's API and judgement calls.
 
 ## Licence
 

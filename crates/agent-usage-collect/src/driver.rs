@@ -195,14 +195,10 @@ impl Driver {
         }
     }
 
-    /// The machine, for what the host shows (state, numbers, whose they are).
+    /// The machine, for what the host shows (state, numbers, whose they are), through its
+    /// getters. Events go in only through [`Driver::handle`], which performs the I/O.
     pub fn machine(&self) -> &ReaderMachine {
         &self.machine
-    }
-
-    /// The machine, to read or adjust its public fields between events.
-    pub fn machine_mut(&mut self) -> &mut ReaderMachine {
-        &mut self.machine
     }
 
     /// The next fetch skips the cache's "young enough" (a numbers entry of a moment ago is
