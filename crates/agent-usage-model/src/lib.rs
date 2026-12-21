@@ -13,6 +13,7 @@ pub mod limits;
 pub mod model;
 pub mod pace;
 pub mod plan;
+pub mod reader;
 pub mod record;
 pub mod status;
 pub mod time;
