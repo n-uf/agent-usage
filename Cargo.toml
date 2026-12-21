@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/agent-usage-model"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license-file = "LICENSE"
+repository = "https://github.com/n-uf/agent-usage"
+authors = ["n-uf"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
