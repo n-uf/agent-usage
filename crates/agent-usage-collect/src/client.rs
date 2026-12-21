@@ -172,13 +172,7 @@ fn network(e: TransportError) -> Failure {
 /// `organization.name` in the profile reply, trimmed; `None` when absent or empty
 /// (cl_audit's `UsageReader.organizationName`).
 pub fn organization_name(reply: &Value) -> Option<String> {
-    let name = reply
-        .get("organization")?
-        .as_object()?
-        .get("name")?
-        .as_str()?;
-    let t = name.trim();
-    (!t.is_empty()).then(|| t.to_string())
+    usage::organization_name(reply)
 }
 
 #[cfg(test)]

@@ -201,7 +201,19 @@ fn op_usage_parse(i: &Obj, mode: Mode) -> Result<Value, Error> {
     let Some(b) = body(i, "body") else {
         return Ok(Value::Null);
     };
-    Ok(usage_json(usage::from_api(&b, now, source).as_ref()))
+    let u = usage::from_api(&b, now, source);
+    Ok(with_reading(usage_json(u.as_ref()), u.as_ref(), mode))
+}
+
+/// In a host's call, the reading also as the event form (`reading`, what
+/// [`host::usage_to_json`](crate::host::usage_to_json) writes): the object a `usageAnswer`
+/// event, an `adopt` event or a snapshot takes unchanged, resets and exact decimal credits
+/// included. The contract's call gets only the contract's members.
+fn with_reading(mut json: Value, u: Option<&Usage>, mode: Mode) -> Value {
+    if let (Mode::Host, Some(u), Value::Object(m)) = (mode, u, &mut json) {
+        m.insert("reading".into(), crate::host::usage_to_json(u));
+    }
+    json
 }
 
 /// `lines` (parsed output lines), or `output` (Claude Code's output text, in which a line that
@@ -214,8 +226,9 @@ fn op_usage_claude_code(i: &Obj, mode: Mode) -> Result<Value, Error> {
         (_, Some(text)) => usage::claude_code_lines(text),
         _ => Vec::new(),
     };
+    let u = usage::from_claude_code(&lines, id, now, source);
     Ok(json!({
-        "usage": usage_json(usage::from_claude_code(&lines, id, now, source).as_ref()),
+        "usage": with_reading(usage_json(u.as_ref()), u.as_ref(), mode),
         "saidNoLimits": usage::claude_code_said_no_limits(&lines, id),
     }))
 }
@@ -241,6 +254,7 @@ fn op_profile_parse(i: &Obj) -> Value {
         "plan": plan,
         "accountId": json::opt(usage::account_id(&b)),
         "organizationId": json::opt(usage::organization_id(&b)),
+        "organizationName": json::opt(usage::organization_name(&b)),
         "email": json::opt(usage::email(&b)),
     })
 }
@@ -586,19 +600,32 @@ fn op_credits_old(i: &Obj, mode: Mode) -> Result<Value, Error> {
     }))
 }
 
-fn snapshots(v: Option<&Value>) -> Vec<LimitSnapshot> {
+/// The snapshots of a pace call. A snapshot without `at` is at the contract's time in the
+/// contract's call; in a host's call it is refused (there is no made-up time to put it at).
+fn snapshots(v: Option<&Value>, mode: Mode) -> Result<Vec<LimitSnapshot>, Error> {
     let Some(Value::Array(a)) = v else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     a.iter()
         .filter_map(Value::as_object)
-        .map(|s| LimitSnapshot {
-            at: time_of(s.get("at")).unwrap_or(CONTRACT_NOW),
-            five: num(s.get("five")),
-            five_resets: time_of(s.get("fiveResetsAt")),
-            week: num(s.get("week")),
-            week_resets: time_of(s.get("weekResetsAt")),
-            who: json::string(s.get("who")).map(str::to_string),
+        .map(|s| {
+            let at =
+                match (time_of(s.get("at")), mode) {
+                    (Some(t), _) => t,
+                    (None, Mode::Contract) => CONTRACT_NOW,
+                    (None, Mode::Host) => return Err(Error::BadInput(
+                        "a snapshot needs \"at\" (seconds since 1970): there is no default time"
+                            .into(),
+                    )),
+                };
+            Ok(LimitSnapshot {
+                at,
+                five: num(s.get("five")),
+                five_resets: time_of(s.get("fiveResetsAt")),
+                week: num(s.get("week")),
+                week_resets: time_of(s.get("weekResetsAt")),
+                who: json::string(s.get("who")).map(str::to_string),
+            })
         })
         .collect()
 }
@@ -608,7 +635,8 @@ fn op_pace_compute(i: &Obj, mode: Mode) -> Result<Value, Error> {
         Some("five_hour") => LimitKind::FiveHour,
         _ => LimitKind::Week,
     };
-    let Some(p) = pace::pace(&snapshots(i.get("snapshots")), kind, now_of(i, mode)?) else {
+    let snaps = snapshots(i.get("snapshots"), mode)?;
+    let Some(p) = pace::pace(&snaps, kind, now_of(i, mode)?) else {
         return Ok(Value::Null);
     };
     Ok(json!({

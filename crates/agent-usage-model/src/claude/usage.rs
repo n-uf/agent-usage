@@ -403,6 +403,14 @@ pub fn organization_id(reply: &Value) -> Option<String> {
     uuid_of(reply, "organization")
 }
 
+/// The organisation's name (`organization.name`), trimmed; `None` when the reply names none or
+/// an empty one. (cl_audit's `UsageReader.organizationName`.)
+pub fn organization_name(reply: &Value) -> Option<String> {
+    let name = json::string(json::obj(json::obj(Some(reply))?.get("organization"))?.get("name"))?;
+    let t = name.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

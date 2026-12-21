@@ -9,10 +9,11 @@ use crate::time::Epoch;
 use serde::{Deserialize, Serialize};
 
 /// Whose usage limits these are. Only Claude for now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
+    #[default]
     Claude,
 }
 
@@ -77,7 +78,10 @@ impl Provider {
 /// An account in an organisation of one provider. Limits belong to a seat: a personal plan and
 /// a Team plan on the same login are two seats.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Seat {
+    /// In JSON, `claude` when not given.
+    #[serde(default)]
     pub provider: Provider,
     /// The provider's account id.
     pub account: String,
@@ -181,7 +185,7 @@ impl QuotaWindow {
 
 /// A model's own weekly limit (a share of the week for one model), beside the two windows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScopedLimit {
     pub name: String,
     pub percent: Option<f64>,
@@ -191,7 +195,7 @@ pub struct ScopedLimit {
 /// Usage credits (extra spend past the plan's limits). Amounts are in whole currency units as
 /// exact decimals; an amount that is not known is `None`, never zero.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Credits {
     pub enabled: bool,
     pub used: Option<Decimal>,
@@ -205,7 +209,7 @@ pub struct Credits {
 
 /// One reading of a seat's limits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Usage {
     pub five_hour: Option<f64>,
     pub five_hour_resets: Option<Epoch>,
