@@ -44,6 +44,8 @@ impl Clock for FakeClock {
     }
 }
 
+type Script = HashMap<String, VecDeque<Result<HttpResponse, TransportError>>>;
+
 /// What a request looked like (without its token).
 #[derive(Clone, Debug)]
 pub struct Seen {
@@ -57,7 +59,7 @@ pub struct Seen {
 /// it was asked. An empty script for a path answers 200 with the sample body.
 #[derive(Clone, Default)]
 pub struct FakeTransport {
-    replies: Arc<Mutex<HashMap<String, VecDeque<Result<HttpResponse, TransportError>>>>>,
+    replies: Arc<Mutex<Script>>,
     pub seen: Arc<Mutex<Vec<Seen>>>,
 }
 

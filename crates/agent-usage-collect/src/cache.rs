@@ -229,55 +229,72 @@ impl Cache {
     where
         F: FnOnce() -> Entry,
     {
+        self.refresh_with(key, policy, clock, || (fetch(), true))
+    }
+
+    /// Like [`Cache::refresh`], but `fetch` also says whether what it read is the seat's to
+    /// share: a rejected sign-in, say, is one process's own and is returned but not written.
+    pub fn refresh_with<F>(
+        &self,
+        key: &str,
+        policy: &Policy,
+        clock: &dyn Clock,
+        fetch: F,
+    ) -> Refreshed
+    where
+        F: FnOnce() -> (Entry, bool),
+    {
         let serve = |entry: Entry| Refreshed {
             entry,
             served: Served::Cache,
             problem: None,
         };
+        let serves = |e: &Entry| policy.serves(e, clock.now());
         if let Some(e) = self.read(key, clock.now()) {
-            if policy.serves(&e, clock.now()) {
+            if serves(&e) {
                 return serve(e);
             }
         }
-        let unshared = |problem: String, fetch: F| {
-            let mut entry = fetch();
+        let stamp = |mut entry: Entry| {
             entry.key = key.to_string();
             entry.written_at = clock.now();
-            Refreshed {
-                entry,
-                served: Served::FetchedUnshared,
-                problem: Some(problem),
-            }
+            entry
         };
         let guard = match self.lock(key, policy.lock_wait) {
             Ok(g) => g,
             Err(e) => {
                 // the holder may have finished just as the wait ended
                 if let Some(e2) = self.read(key, clock.now()) {
-                    if policy.serves(&e2, clock.now()) {
+                    if serves(&e2) {
                         return serve(e2);
                     }
                 }
-                return unshared(format!("cache lock: {e}"), fetch);
+                return Refreshed {
+                    entry: stamp(fetch().0),
+                    served: Served::FetchedUnshared,
+                    problem: Some(format!("cache lock: {e}")),
+                };
             }
         };
         // the process that held the lock has probably refreshed it
         if let Some(e) = self.read(key, clock.now()) {
-            if policy.serves(&e, clock.now()) {
+            if serves(&e) {
                 return serve(e);
             }
         }
-        let mut entry = fetch();
-        entry.key = key.to_string();
-        entry.written_at = clock.now();
-        let problem = self
-            .write(&entry)
-            .err()
-            .map(|e| format!("cache write: {e}"));
+        let (entry, share) = fetch();
+        let entry = stamp(entry);
+        let problem = if share {
+            self.write(&entry)
+                .err()
+                .map(|e| format!("cache write: {e}"))
+        } else {
+            None
+        };
         drop(guard);
         Refreshed {
             entry,
-            served: if problem.is_none() {
+            served: if share && problem.is_none() {
                 Served::Fetched
             } else {
                 Served::FetchedUnshared

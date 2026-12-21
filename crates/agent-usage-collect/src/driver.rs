@@ -460,6 +460,19 @@ impl Driver {
     }
 }
 
+/// The state word a failure is shared under (`rateLimited`, `failed("HTTP 500")`, ...); `None`
+/// for a failure that is one process's own (a rejected sign-in, none to ask with) and is
+/// never shared.
+pub fn state_of_failure(f: &Failure) -> Option<String> {
+    match f {
+        Failure::RateLimited => Some("rateLimited".to_string()),
+        Failure::Http(code) => Some(format!("failed(\"HTTP {code}\")")),
+        Failure::Network(why) => Some(format!("failed(\"{why}\")")),
+        Failure::UnexpectedReply => Some("failed(\"unexpected reply\")".to_string()),
+        _ => None,
+    }
+}
+
 /// The failure a shared entry's state word stands for.
 pub fn failure_of_state(word: &str) -> Option<Failure> {
     match word {

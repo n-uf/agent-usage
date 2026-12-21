@@ -26,3 +26,14 @@ impl<F: Fn() -> f64 + Send + Sync> Clock for F {
         self()
     }
 }
+
+/// A clock that always says the same time: for a call that is given its `now` explicitly
+/// (the C ABI's calls are).
+#[derive(Clone, Copy, Debug)]
+pub struct FixedClock(pub f64);
+
+impl Clock for FixedClock {
+    fn now(&self) -> f64 {
+        self.0
+    }
+}

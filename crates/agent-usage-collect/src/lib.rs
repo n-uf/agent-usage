@@ -35,10 +35,11 @@ mod process;
 pub mod secret;
 pub mod sha256;
 pub mod transport;
+pub mod wire;
 
 pub use cache::Cache;
 pub use client::{ClaudeClient, ClientConfig, Profile};
-pub use clock::{Clock, SystemClock};
+pub use clock::{Clock, FixedClock, SystemClock};
 pub use credentials::{Credentials, SignIn, TokenSignIn};
 pub use driver::{CacheLink, Driver, DriverConfig};
 pub use secret::Secret;

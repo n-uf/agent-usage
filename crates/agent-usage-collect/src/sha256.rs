@@ -72,7 +72,11 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 /// The digest as lower-case hex.
 pub fn sha256_hex(data: &[u8]) -> String {
-    sha256(data).iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write;
+    sha256(data).iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
 }
 
 /// The first 8 hex characters of the SHA-256 of `text`: the sign-in's key.
@@ -96,7 +100,7 @@ mod tests {
         );
         assert_eq!(
             sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecfedb19c0e9a1"
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
     }
 
