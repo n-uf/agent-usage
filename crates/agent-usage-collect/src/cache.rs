@@ -150,7 +150,8 @@ impl Cache {
     /// to: otherwise `PermissionDenied`. Temporary files a process left behind when it died
     /// mid-write are removed.
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Cache> {
-        let dir = dir.into();
+        // (without a trailing slash: `link/` is looked at through the link, `link` is the link)
+        let dir: PathBuf = dir.into().components().collect();
         DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
         let meta = fs::symlink_metadata(&dir)?;
         let refuse = |why: &str| {

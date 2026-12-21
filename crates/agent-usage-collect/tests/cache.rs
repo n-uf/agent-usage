@@ -346,6 +346,13 @@ fn the_folder_must_be_a_plain_folder_of_ours_that_others_cannot_write_to() {
         Cache::open(&link).unwrap_err().kind(),
         std::io::ErrorKind::PermissionDenied
     );
+    // a link written with a trailing slash is the link all the same
+    let slashed = format!("{}/", link.display());
+    assert_eq!(
+        Cache::open(&slashed).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "a trailing slash looked through the link"
+    );
     // writable by the group or by others
     for mode in [0o770, 0o707, 0o777] {
         std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).unwrap();

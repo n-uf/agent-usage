@@ -494,6 +494,24 @@ fn a_cache_read_of_nothing_is_null_and_makes_nothing() {
     let e = cache_read(&json!({"dir": missing, "key": "k", "now": NOW})).unwrap();
     assert!(e["entry"].is_null());
     assert!(!missing.exists());
+    assert!(e["cacheProblem"].is_null());
+}
+
+#[test]
+fn a_cache_read_of_a_refused_folder_says_why_instead_of_failing() {
+    let dir = TempDir::new("wire-refused");
+    let open = dir.path().join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+    let e = cache_read(&json!({"dir": open, "key": "k", "now": NOW})).unwrap();
+    assert!(e["entry"].is_null());
+    assert!(
+        e["cacheProblem"]
+            .as_str()
+            .unwrap()
+            .contains("written to by others"),
+        "{e}"
+    );
 }
 
 #[test]

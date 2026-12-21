@@ -675,19 +675,32 @@ pub fn claude_ask(req: &Value) -> Result<Value, WireError> {
 // -- au_cache_read and au_find_claude --------------------------------------------------------------
 
 /// A shared entry, read without a lock: `{"dir", "key", "now"}` in, `{"entry": <the file's
-/// JSON> | null}` out.
+/// JSON> | null, "cacheProblem": <words> | null}` out.
+///
+/// A folder that is not there has no entries and is not made by a read. A folder that is
+/// there is looked at the way a read-and-write call looks at it (a plain folder of this user's
+/// that others cannot write to), and one that fails that is not read: `entry` is `null` and
+/// `cacheProblem` says why. Opening it also removes the temporary files a dead writer left
+/// behind (the only thing a read changes).
 pub fn cache_read(req: &Value) -> Result<Value, WireError> {
     let m = object(req)?;
     let now = required_number(m, "now")?;
     let dir = PathBuf::from(required_text(m, "dir")?);
     let key = required_text(m, "key")?;
-    // a folder that is not there has no entries; it is not made by a read
-    if !dir.is_dir() {
-        return Ok(json!({ "entry": null }));
+    // (`symlink_metadata`, so that a link is not "not there" by looking through it)
+    if std::fs::symlink_metadata(&dir).is_err() {
+        return Ok(json!({ "entry": null, "cacheProblem": null }));
     }
-    let cache =
-        Cache::open(&dir).map_err(|e| WireError::bad_input(format!("cache folder: {e}")))?;
-    Ok(json!({ "entry": cache.read(key, now).map_or(Value::Null, |e| file::encode(&e)) }))
+    let cache = match Cache::open(&dir) {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(json!({ "entry": null, "cacheProblem": format!("cache folder: {e}") }))
+        }
+    };
+    Ok(json!({
+        "entry": cache.read(key, now).map_or(Value::Null, |e| file::encode(&e)),
+        "cacheProblem": null,
+    }))
 }
 
 /// The first `claude` of cl_audit's file-only places: `{"home"}` in, `{"path": text | null}`
