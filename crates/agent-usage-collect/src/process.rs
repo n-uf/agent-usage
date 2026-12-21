@@ -37,11 +37,43 @@ fn check(rc: libc::c_int) -> io::Result<()> {
 
 /// A pipe whose two ends are close-on-exec and numbered 3 or higher (so they can never be
 /// mistaken for standard input, output or error, even in a host that closed those).
+///
+/// Where the platform has `pipe2` (Linux, the BSDs) the close-on-exec flag is set by the call
+/// itself. macOS has none, so there the pipe is made first and each end is then copied with
+/// `F_DUPFD_CLOEXEC`: for the few microseconds between the two calls the original ends are
+/// inheritable by a child that another thread of the host starts at that very moment (the
+/// child this module starts is not affected: its spawn closes every descriptor it was not
+/// given). The window is the platform's; it is not worth a lock, as the host's own spawns
+/// would not take it.
 fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut fds = [0 as libc::c_int; 2];
-    // SAFETY: `fds` has room for the two descriptors `pipe` writes.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        // SAFETY: `fds` has room for the two descriptors `pipe2` writes.
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    )))]
+    {
+        // SAFETY: `fds` has room for the two descriptors `pipe` writes.
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
     }
     // SAFETY: both are open descriptors that nothing else owns yet.
     let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };

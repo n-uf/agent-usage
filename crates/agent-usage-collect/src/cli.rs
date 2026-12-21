@@ -349,7 +349,18 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
     let out = File::from(child.stdout);
     no_sigpipe(input.as_raw_fd());
     let (tx, rx) = channel();
-    let reader = thread::spawn(move || read_output(out, tx));
+    // (a thread that cannot be made, which `thread::spawn` would panic on, must not leave the
+    // child running: it is stopped and reaped here, and the ask is one that could not start)
+    let Ok(reader) = thread::Builder::new().spawn(move || read_output(out, tx)) else {
+        drop(input);
+        signal_group(pid, libc::SIGKILL);
+        wait_ended(pid, Duration::from_secs(2));
+        if leader(pid) == Leader::Ended {
+            signal_group(pid, libc::SIGKILL);
+        }
+        reap(pid);
+        return Asked::failed_to_start();
+    };
     // a program that ends before reading its input must not take the host with it: the write
     // fails with an error, which only means there will be no answer
     for line in request_lines() {
