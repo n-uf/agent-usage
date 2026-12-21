@@ -1,0 +1,26 @@
+[package]
+name = "agent-usage-collect"
+description = "The machine side of agent-usage: HTTP and claude CLI readers, shared cache and lock, driven by the model's reader state machine. Never reads credentials itself."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file = "../../LICENSE"
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["http"]
+# The default transport: ureq over rustls with the ring provider and bundled roots.
+# No native-tls, no Security.framework.
+http = ["dep:ureq"]
+
+[dependencies]
+agent-usage-model = { path = "../agent-usage-model" }
+serde_json = "1"
+libc = "0.2"
+ureq = { version = "2", optional = true, default-features = false, features = ["tls"] }
+
+[lints.rust]
+# This crate talks to the machine: files, locks, processes. Each unsafe block is in one of two
+# small modules that say so (`lock`, `process`); everywhere else it is denied.
+unsafe_code = "deny"

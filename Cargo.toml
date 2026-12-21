@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/agent-usage-model"]
+members = [
+    "crates/agent-usage-model",
+    "crates/agent-usage-collect",
+    "crates/agent-usage-ffi",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,3 +16,11 @@ authors = ["n-uf"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+# Never "abort": the C ABI catches panics with catch_unwind, which needs unwinding.
+panic = "unwind"
