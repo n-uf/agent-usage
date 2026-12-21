@@ -285,7 +285,7 @@ fn pair(use_cli: Option<&str>) -> (Rig, Rig, Cache, TempDir) {
     let dir = TempDir::new("driver-cache");
     let cache = Cache::open(dir.path()).unwrap();
     let clock = FakeClock::new(NOW);
-    let link = || CacheLink::new(cache.clone(), "acct-1/org-1");
+    let link = || CacheLink::new(cache.clone());
     let a = rig_with(FakeTransport::new(), clock.clone(), Some(link()), use_cli);
     let b = rig_with(FakeTransport::new(), clock, Some(link()), use_cli);
     (a, b, cache, dir)
@@ -396,4 +396,267 @@ fn a_rejected_sign_in_is_one_readers_own_and_never_shared() {
     assert!(cache.read("acct-1/org-1", NOW).is_none());
     b.driver.tick(None, true);
     assert_eq!(b.driver.machine().state, FetchState::Ok);
+}
+
+// -- the cache is the seat's, never the profile's ------------------------------------------------
+
+fn acct2_profile() -> String {
+    PROFILE_BODY
+        .replace("acct-1", "acct-2")
+        .replace("org-1", "org-2")
+        .replace("ann@example.com", "main@example.com")
+}
+
+const USAGE_77: &str = r#"{"five_hour": {"utilization": 77, "resets_at": "2027-01-15T10:00:00Z"}}"#;
+
+fn entries(cache: &Cache) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(cache.dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".json"))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn another_account_never_gets_the_numbers_of_the_one_before_it() {
+    let dir = TempDir::new("driver-seats");
+    let cache = Cache::open(dir.path()).unwrap();
+    let clock = FakeClock::new(NOW);
+    let link = || Some(CacheLink::new(cache.clone()));
+    let mut a = rig_with(FakeTransport::new(), clock.clone(), link(), None);
+    a.driver.tick(None, true);
+    assert_eq!(entries(&cache), vec!["acct-1%2forg-1.json".to_string()]);
+
+    // another process, its profile signed in to another account, at the same moment
+    let t = FakeTransport::new();
+    t.reply("profile", 200, &acct2_profile());
+    t.reply("usage", 200, USAGE_77);
+    let mut b = rig_with(t, clock.clone(), link(), None);
+    b.driver.tick(None, true);
+    assert_eq!(
+        b.transport.count("usage"),
+        1,
+        "its own request, not a shared one"
+    );
+    assert_eq!(
+        b.driver.machine().usage.as_ref().unwrap().five_hour,
+        Some(77.0)
+    );
+    assert_eq!(
+        entries(&cache),
+        vec![
+            "acct-1%2forg-1.json".to_string(),
+            "acct-2%2forg-2.json".to_string()
+        ]
+    );
+    let e = cache.read("acct-2/org-2", NOW).unwrap();
+    assert_eq!(e.record.numbers_account.as_deref(), Some("acct-2"));
+    assert_eq!(e.record.numbers_organization.as_deref(), Some("org-2"));
+    assert_eq!(e.usage().unwrap().five_hour, Some(77.0));
+    // the first seat's entry is untouched
+    assert_eq!(
+        cache
+            .read("acct-1/org-1", NOW)
+            .unwrap()
+            .usage()
+            .unwrap()
+            .five_hour,
+        Some(41.0)
+    );
+}
+
+#[test]
+fn one_profile_that_switches_account_is_not_shown_the_old_accounts_numbers() {
+    let dir = TempDir::new("driver-switch");
+    let cache = Cache::open(dir.path()).unwrap();
+    let mut a = rig_with(
+        FakeTransport::new(),
+        FakeClock::new(NOW),
+        Some(CacheLink::new(cache.clone())),
+        None,
+    );
+    a.driver.tick(None, true);
+    assert_eq!(
+        a.driver.machine().usage.as_ref().unwrap().five_hour,
+        Some(41.0)
+    );
+
+    // the folder signs in to another account: a new token, another profile, other numbers
+    a.driver.handle(Event::FolderMoved { now: NOW + 1.0 });
+    *a.creds.answer.lock().unwrap() = Some(SignIn::Token(agent_usage_collect::TokenSignIn::new(
+        "sk-other-sample-not-real",
+    )));
+    a.transport.reply("profile", 200, &acct2_profile());
+    a.transport.reply("usage", 200, USAGE_77);
+    a.clock.advance(2.0); // (the old entry is two seconds old: young enough to be served)
+    a.driver.tick(None, true);
+    assert_eq!(a.transport.count("usage"), 2, "asked for the new account");
+    let m = a.driver.machine();
+    assert_eq!(m.usage.as_ref().unwrap().five_hour, Some(77.0));
+    assert_eq!(m.numbers_account.as_deref(), Some("acct-2"));
+    assert_eq!(
+        cache
+            .read("acct-2/org-2", NOW + 3.0)
+            .unwrap()
+            .usage()
+            .unwrap()
+            .five_hour,
+        Some(77.0)
+    );
+}
+
+#[test]
+fn an_entry_filed_under_the_seat_but_naming_another_account_is_not_served() {
+    let dir = TempDir::new("driver-misfiled");
+    let cache = Cache::open(dir.path()).unwrap();
+    // a young, good entry in acct-2's place that says it is acct-1's
+    let mut u = agent_usage_model::model::Usage::empty(NOW, "Anthropic");
+    u.five_hour = Some(41.0);
+    let mut e = agent_usage_collect::file::Entry::new("acct-2/org-2", "ok", Some(&u), NOW);
+    e.record.numbers_account = Some("acct-1".into());
+    e.record.numbers_organization = Some("org-1".into());
+    cache.write(&e).unwrap();
+    let t = FakeTransport::new();
+    t.reply("profile", 200, &acct2_profile());
+    t.reply("usage", 200, USAGE_77);
+    let mut b = rig_with(
+        t,
+        FakeClock::new(NOW),
+        Some(CacheLink::new(cache.clone())),
+        None,
+    );
+    b.driver.tick(None, true);
+    assert_eq!(b.transport.count("usage"), 1);
+    assert_eq!(
+        b.driver.machine().usage.as_ref().unwrap().five_hour,
+        Some(77.0)
+    );
+}
+
+#[test]
+fn no_seat_known_means_no_cache_and_a_held_reading_is_never_written() {
+    let dir = TempDir::new("driver-held");
+    let cache = Cache::open(dir.path()).unwrap();
+    let t = FakeTransport::new();
+    t.reply("profile", 500, "");
+    let mut r = rig_with(
+        t,
+        FakeClock::new(NOW),
+        Some(CacheLink::new(cache.clone())),
+        None,
+    );
+    r.driver.tick(None, true);
+    assert!(
+        r.driver.machine().held.is_some(),
+        "held until its account is known"
+    );
+    assert_eq!(r.transport.count("usage"), 1, "the numbers are still read");
+    assert!(
+        entries(&cache).is_empty(),
+        "nothing was written: {:?}",
+        entries(&cache)
+    );
+}
+
+#[test]
+fn the_account_is_looked_up_before_the_usage_is_read() {
+    let mut r = rig(FakeTransport::new(), None);
+    r.driver.tick(None, true);
+    let order: Vec<String> = r
+        .transport
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| s.url.rsplit('/').next().unwrap().to_string())
+        .collect();
+    assert_eq!(order, vec!["profile", "usage"]);
+}
+
+#[test]
+fn a_seat_whose_lock_is_held_elsewhere_is_waited_for_not_asked_twice() {
+    let dir = TempDir::new("driver-busy");
+    let cache = Cache::open(dir.path()).unwrap();
+    // another process is reading this seat for the whole wait
+    let _held = cache
+        .lock("acct-1/org-1", std::time::Duration::from_secs(1))
+        .unwrap();
+    let mut link = CacheLink::new(cache.clone());
+    link.policy.lock_wait = std::time::Duration::from_millis(100);
+    let mut r = rig_with(
+        FakeTransport::new(),
+        FakeClock::new(NOW),
+        Some(link),
+        Some("ok"),
+    );
+    r.driver.tick(None, true);
+    assert_eq!(r.transport.count("usage"), 0, "no request of its own");
+    assert_eq!(runs(&r), 0, "and Claude Code is not asked either");
+    assert_eq!(
+        r.driver.machine().state,
+        FetchState::Failed(agent_usage_collect::driver::BUSY_ELSEWHERE.into())
+    );
+    assert!(entries(&cache).is_empty());
+}
+
+#[test]
+fn an_entry_older_than_the_readers_own_numbers_is_not_served() {
+    let dir = TempDir::new("driver-older");
+    let cache = Cache::open(dir.path()).unwrap();
+    let mut link = CacheLink::new(cache.clone());
+    link.policy.max_age = 100_000.0; // age alone would serve anything
+    link.policy.attempt_gap = 0.0;
+    let mut a = rig_with(FakeTransport::new(), FakeClock::new(NOW), Some(link), None);
+    a.driver.tick(None, true); // its own numbers, read at NOW (and written at NOW)
+    let entry_at = |at: f64, five: f64| {
+        let mut u = agent_usage_model::model::Usage::empty(at, "Anthropic");
+        u.five_hour = Some(five);
+        let mut e = agent_usage_collect::file::Entry::new("acct-1/org-1", "ok", Some(&u), at);
+        e.record.numbers_account = Some("acct-1".into());
+        e.record.numbers_organization = Some("org-1".into());
+        e
+    };
+    // another process wrote numbers older than ours (a slower one, a clock behind): not taken back
+    cache.write(&entry_at(NOW - 30.0, 5.0)).unwrap();
+    a.clock.advance(301.0);
+    a.driver.tick(None, true);
+    assert_eq!(
+        a.transport.count("usage"),
+        2,
+        "read again, not served the older numbers"
+    );
+    assert_eq!(
+        a.driver.machine().usage.as_ref().unwrap().five_hour,
+        Some(41.0)
+    );
+    // numbers newer than ours are served
+    cache.write(&entry_at(NOW + 400.0, 9.0)).unwrap();
+    a.clock.advance(301.0);
+    a.driver.tick(None, true);
+    assert_eq!(a.transport.count("usage"), 2);
+    assert_eq!(
+        a.driver.machine().usage.as_ref().unwrap().five_hour,
+        Some(9.0)
+    );
+}
+
+#[test]
+fn a_busy_or_failed_read_keeps_the_numbers_and_the_time_of_the_entry_before_it() {
+    let (mut a, _b, cache, _d) = pair(None);
+    a.driver.tick(None, true);
+    a.clock.advance(70.0);
+    a.transport.reply("usage", 500, "");
+    a.driver.handle(Event::RefreshRequested);
+    a.driver.tick(None, true);
+    let e = cache.read("acct-1/org-1", NOW + 70.0).unwrap();
+    assert_eq!(e.record.state, "failed(\"HTTP 500\")");
+    assert_eq!(
+        e.record.five_hour,
+        Some(41.0),
+        "the last good numbers stay in the file"
+    );
+    assert_eq!(e.record.updated_at, Some(NOW), "with when they were read");
+    assert_eq!(e.written_at, NOW + 70.0);
 }

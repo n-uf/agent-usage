@@ -24,11 +24,31 @@
 //! cl_audit's reader keeps its sign-in. It is never written to a file, a log or the cache.
 //!
 //! **With a cache** ([`CacheLink`]) a fetch is made once among the processes that share it
-//! (see [`crate::cache`]): the process that finds the entry old takes the key's lock, reads
-//! (and, when the direct read fails, asks Claude Code) while holding it, and writes the entry
-//! the machine ends in when its `handle` call finishes, so the others serve that instead of
-//! asking again. Only a state that belongs to the seat is shared (`ok`, `rateLimited`,
-//! `failed(...)`): a rejected or missing sign-in is one process's own and is never written.
+//! (see [`crate::cache`]), and the entry is the **seat's**, never the profile's:
+//!
+//! - The key is derived for each fetch from the seat confirmed for *this request's* sign-in:
+//!   the account and organisation the profile lookup named for the token that is about to be
+//!   used (`identity::seat_key`). A profile that signs in to another account therefore files
+//!   and reads another entry; it can never be shown the previous account's numbers. No seat
+//!   known (the lookup failed) means no cache at all for that fetch: it neither reads nor
+//!   writes one.
+//! - An entry is served only when its account and organisation are the seat's **and** it is
+//!   not older than the numbers this reader already holds for that seat.
+//! - The process that finds the entry old takes the key's lock, reads (and, when the direct
+//!   read fails, asks Claude Code) while holding it, writes the entry the machine ended in
+//!   as soon as it has taken the answer, and releases the lock **before** any further
+//!   profile look. A process that cannot get the lock in time does not fetch on its own: it
+//!   answers the machine with a failure worded [`BUSY_ELSEWHERE`] and asks again at its
+//!   next interval.
+//! - Only what belongs to the seat is shared (`ok`, `rateLimited`, `failed(...)`), and only
+//!   once the machine has *confirmed* whose the numbers are: a reading it holds back until
+//!   its account is looked up, or shows as "not confirmed", is never written. A busy or failed
+//!   read keeps the previous entry's numbers and their time. A rejected or missing sign-in is
+//!   one process's own and is never written.
+//!
+//! The first fetch after a driver starts with a machine that has already looked up the account
+//! (a restored one) costs one extra profile request: the driver has to know the seat to choose
+//! the entry, and only its own lookups tell it.
 
 use crate::cache::{Cache, Policy};
 use crate::cli::{self, AskConfig};
@@ -38,6 +58,7 @@ use crate::credentials::{Credentials, SignIn};
 use crate::file::Entry;
 use crate::lock::FileLock;
 use crate::secret::Secret;
+use agent_usage_model::identity;
 use agent_usage_model::model::Usage;
 use agent_usage_model::reader::{
     Action, Event, Failure, FetchState, ReaderMachine, Request, OFFLINE,
@@ -49,28 +70,62 @@ use std::sync::Arc;
 /// failure stand). cl_audit's `claudeFailure`.
 pub const CLAUDE_FAILURE: &str = "Claude Code gave no numbers";
 
+/// The failure the machine is given when another process holds the seat's lock for the whole
+/// wait: nothing was fetched, and (as with any failure that came from the cache) Claude Code is
+/// not asked either.
+pub const BUSY_ELSEWHERE: &str = "busy elsewhere";
+
 /// The most events one `handle` call works through (a guard; a real run is a handful).
 const MAX_EVENTS: usize = 64;
 
-/// The shared cache a driver uses, and the key its entry is filed under.
+/// The shared cache a driver uses. The key an entry is filed under is the seat's, found for
+/// each fetch (see the module notes), never given here.
 #[derive(Clone, Debug)]
 pub struct CacheLink {
     pub cache: Cache,
-    /// The seat's key (`identity::seat_key(account, organisation)`) when the seat is known,
-    /// else the profile's id. Several profiles on one seat should share one key.
-    pub key: String,
     pub policy: Policy,
 }
 
 impl CacheLink {
     /// A link with the default policy.
-    pub fn new(cache: Cache, key: impl Into<String>) -> CacheLink {
+    pub fn new(cache: Cache) -> CacheLink {
         CacheLink {
             cache,
-            key: key.into(),
             policy: Policy::default(),
         }
     }
+}
+
+/// A seat as the profile lookup named it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SeatIds {
+    account: String,
+    organization: Option<String>,
+}
+
+impl SeatIds {
+    fn key(&self) -> String {
+        identity::seat_key(&self.account, self.organization.as_deref())
+    }
+
+    /// The entry says its numbers are this seat's.
+    fn is_in(&self, e: &Entry) -> bool {
+        identity::same_account_id(Some(&self.account), e.record.numbers_account.as_deref())
+            && identity::same_organization(
+                self.organization.as_deref(),
+                e.record.numbers_organization.as_deref(),
+            )
+    }
+}
+
+/// What a fetch under the seat's lock holds until its answer is written.
+struct Held {
+    /// Released by being dropped, when the answer is written.
+    _guard: FileLock,
+    seat: SeatIds,
+    key: String,
+    /// The entry that was there when the lock was taken: a failed read keeps its numbers.
+    previous: Option<Entry>,
 }
 
 /// What the driver is told besides its machine, client and credentials.
@@ -103,11 +158,14 @@ pub struct Driver {
     pending: Option<(String, Secret)>,
     /// The kept sign-in's key and token.
     kept: Option<(String, Secret)>,
+    /// The seat the kept sign-in's account lookup named (the sign-in's key, then the seat). A
+    /// token belongs to one account for good, so it is kept as long as the sign-in is.
+    kept_seat: Option<(String, SeatIds)>,
     /// The next fetch is a refresh asked for: it skips the cache's "young enough".
     force_fresh: bool,
-    /// The key's lock, held from a fetch to the end of the `handle` call that made it.
-    held: Option<FileLock>,
-    /// What this call fetched, for the entry written at its end.
+    /// The seat's lock, held from a fetch until the machine has taken its answer.
+    held: Option<Held>,
+    /// What this call fetched, for the entry written when the machine has taken it.
     fetched: Option<Usage>,
     /// The failure the machine was given came from the shared cache: whoever wrote it has
     /// already asked Claude Code, so it is not asked again.
@@ -129,6 +187,7 @@ impl Driver {
             cfg,
             pending: None,
             kept: None,
+            kept_seat: None,
             force_fresh: false,
             held: None,
             fetched: None,
@@ -144,6 +203,13 @@ impl Driver {
     /// The machine, to read or adjust its public fields between events.
     pub fn machine_mut(&mut self) -> &mut ReaderMachine {
         &mut self.machine
+    }
+
+    /// The next fetch skips the cache's "young enough" (a numbers entry of a moment ago is
+    /// still shared, so two windows asking at once make one request): for a reset, a changed
+    /// interval or a refresh the person asked for. `Event::RefreshRequested` does the same.
+    pub fn force_fresh(&mut self) {
+        self.force_fresh = true;
     }
 
     /// The periodic tick, stamped with the driver's clock.
@@ -172,14 +238,32 @@ impl Driver {
                 break;
             }
             let was_sign_in = matches!(e, Event::SignInRead { .. });
-            for action in self.machine.handle(e) {
+            let was_usage = matches!(e, Event::UsageAnswer { .. } | Event::UsageFailed { .. });
+            let mut actions = self.machine.handle(e);
+            // Looking up the account comes before reading the usage and asking Claude Code
+            // (a stable sort: the machine's order is kept otherwise). The lookup's answer
+            // then reaches the machine first, so a reading is never held for want of it, and
+            // the seat is known when the usage is fetched.
+            actions
+                .sort_by_key(|a| matches!(a, Action::FetchUsage(_) | Action::AskThroughClaude(_)));
+            // The machine has taken the answer of a fetch and does not ask Claude Code next:
+            // that is the entry to write, and the seat's lock is released here, before the
+            // profile looks (and anything else) the same actions may ask for.
+            if was_usage
+                && !actions
+                    .iter()
+                    .any(|a| matches!(a, Action::AskThroughClaude(_)))
+            {
+                self.finish_shared_read();
+            }
+            for action in actions {
                 self.perform(action, &mut queue, &mut out);
             }
             if was_sign_in {
                 self.pending = None; // a sign-in the machine did not keep is dropped
             }
         }
-        self.finish_shared_read();
+        self.finish_shared_read(); // (a guard: the lock never outlives the call)
         out
     }
 
@@ -212,8 +296,18 @@ impl Driver {
                     now: self.now(),
                 });
             }
-            Action::KeepSignIn => self.kept = self.pending.take(),
-            Action::ForgetSignIn => self.kept = None,
+            Action::KeepSignIn => {
+                self.kept = self.pending.take();
+                // another token is another account until a lookup says otherwise
+                let key = self.kept.as_ref().map(|(k, _)| k.as_str());
+                if self.kept_seat.as_ref().map(|(k, _)| k.as_str()) != key {
+                    self.kept_seat = None;
+                }
+            }
+            Action::ForgetSignIn => {
+                self.kept = None;
+                self.kept_seat = None;
+            }
             Action::LookUp(req) => self.look_up(&req, queue),
             Action::LookUpPlan(req) => self.look_up_plan(&req, queue),
             Action::FetchUsage(req) => self.fetch_usage(&req, queue),
@@ -224,9 +318,36 @@ impl Driver {
 
     // -- the profile -----------------------------------------------------------------------
 
-    fn profile_for(&self, key: &str) -> Option<Profile> {
-        self.token_for(key)
-            .and_then(|t| self.client.look_up_profile(t))
+    /// The kept sign-in's profile; what it names as the seat is remembered for the sign-in.
+    fn profile_for(&mut self, key: &str) -> Option<Profile> {
+        let profile = self
+            .token_for(key)
+            .and_then(|t| self.client.look_up_profile(t))?;
+        if let Some(account) = profile.account_id.clone().filter(|a| !a.is_empty()) {
+            self.kept_seat = Some((
+                key.to_string(),
+                SeatIds {
+                    account,
+                    organization: profile.organization_id.clone(),
+                },
+            ));
+        }
+        Some(profile)
+    }
+
+    /// The seat the sign-in `key` belongs to: the one an earlier lookup named, else one lookup
+    /// now. `None` when the lookup fails (no cache is used for that fetch).
+    fn seat_for(&mut self, key: &str) -> Option<SeatIds> {
+        if let Some((k, seat)) = &self.kept_seat {
+            if k == key {
+                return Some(seat.clone());
+            }
+        }
+        self.profile_for(key)?;
+        self.kept_seat
+            .as_ref()
+            .filter(|(k, _)| k == key)
+            .map(|(_, s)| s.clone())
     }
 
     /// The kept sign-in's account. (No kept sign-in for its key: never asked, answered as a
@@ -314,8 +435,13 @@ impl Driver {
         }
         let fresh = std::mem::take(&mut self.force_fresh);
         self.failure_from_cache = false;
+        self.fetched = None;
         let event = match self.cfg.cache.clone() {
-            Some(link) => self.fetch_shared(&link, req, fresh),
+            // the entry is the seat's: no seat known for this sign-in, no cache for this fetch
+            Some(link) => match self.seat_for(&req.key) {
+                Some(seat) => self.fetch_shared(&link, &seat, req, fresh),
+                None => self.fetch_direct(req),
+            },
             None => self.fetch_direct(req),
         };
         queue.push_back(event);
@@ -335,37 +461,75 @@ impl Driver {
         }
     }
 
-    /// Through the shared cache: an entry that is good enough is served; otherwise the key's
-    /// lock is taken, held to the end of this `handle` call, and the endpoint is asked.
-    fn fetch_shared(&mut self, link: &CacheLink, req: &Request, fresh: bool) -> Event {
+    /// The numbers this reader already holds for `seat`, as a time: an entry older than that
+    /// would only take the reader backwards.
+    fn own_reading_at(&self, seat: &SeatIds) -> Option<f64> {
+        let m = &self.machine;
+        let account = m.numbers_account.as_deref()?;
+        let organization = m.numbers_organization.as_deref();
+        (identity::same_account_id(Some(account), Some(&seat.account))
+            && identity::same_organization(organization, seat.organization.as_deref()))
+        .then(|| m.usage.as_ref().map(|u| u.fetched_at))
+        .flatten()
+    }
+
+    /// Through the shared cache, the seat's entry: one that is good enough, is the seat's and
+    /// is not older than the reader's own numbers is served; otherwise the seat's lock is
+    /// taken and held until the machine has taken the answer, and the endpoint is asked.
+    fn fetch_shared(
+        &mut self,
+        link: &CacheLink,
+        seat: &SeatIds,
+        req: &Request,
+        fresh: bool,
+    ) -> Event {
         let policy = if fresh { Policy::forced() } else { link.policy };
         let clock = self.cfg.clock.clone();
-        if let Some(e) = link.cache.read(&link.key, clock.now()) {
-            if policy.serves(&e, clock.now()) {
+        let key = seat.key();
+        let own = self.own_reading_at(seat);
+        // (only numbers can take the reader backwards: a failure entry is news of the seat's
+        // endpoint, whatever numbers it carries)
+        let acceptable = |e: &Entry| {
+            seat.is_in(e)
+                && (!e.is_ok()
+                    || e.record
+                        .updated_at
+                        .map_or(true, |t| own.map_or(true, |o| t >= o)))
+        };
+        let serving = |e: &Entry| acceptable(e) && policy.serves(e, clock.now());
+        if let Some(e) = link.cache.read(&key, clock.now()) {
+            if serving(&e) {
                 return self.serve(req, &e);
             }
         }
-        match link.cache.lock(&link.key, policy.lock_wait) {
+        match link.cache.lock(&key, policy.lock_wait) {
             Ok(guard) => {
                 // the process that held the lock has probably refreshed it
-                if let Some(e) = link.cache.read(&link.key, clock.now()) {
-                    if policy.serves(&e, clock.now()) {
-                        return self.serve(req, &e);
-                    }
+                let previous = link.cache.read(&key, clock.now());
+                if let Some(e) = previous.as_ref().filter(|e| serving(e)) {
+                    return self.serve(req, e);
                 }
-                self.held = Some(guard);
+                self.held = Some(Held {
+                    _guard: guard,
+                    seat: seat.clone(),
+                    key,
+                    previous,
+                });
+                self.fetch_direct(req)
             }
             Err(_) => {
                 // the holder may have finished just as the wait ended
-                if let Some(e) = link.cache.read(&link.key, clock.now()) {
-                    if policy.serves(&e, clock.now()) {
+                if let Some(e) = link.cache.read(&key, clock.now()) {
+                    if serving(&e) {
                         return self.serve(req, &e);
                     }
                 }
-                // nothing shared: ask for ourselves, write nothing
+                // someone else is reading it: a second request is not ours to make, and the
+                // one that holds the lock has asked Claude Code if it needed to
+                self.failure_from_cache = true;
+                self.usage_failed(req, Failure::Network(BUSY_ELSEWHERE.to_string()))
             }
         }
-        self.fetch_direct(req)
     }
 
     /// An entry another process wrote (or an earlier one of ours), as the answer.
@@ -391,11 +555,15 @@ impl Driver {
     /// failure, which lets the direct failure's backoff apply.
     fn ask_through_claude(&mut self, req: &Request, queue: &mut VecDeque<Event>) {
         let holds = |d: &Driver| d.creds.kept_sign_in_holds(&req.key);
+        // wanted: asked again once the run gate is held (a run queued behind another can wait
+        // long, and the reader may have stopped, moved folders or signed out meanwhile)
         let wanted =
-            !self.machine.stopped && self.machine.generation == req.generation && holds(self);
+            |d: &Driver| !d.machine.stopped && d.machine.generation == req.generation && holds(d);
         let nothing = || Failure::Network(CLAUDE_FAILURE.to_string());
-        let asked = match (&self.cfg.cli, self.failure_from_cache, wanted) {
-            (Some(cfg), false, true) => Some(cli::ask(cfg, &*self.cfg.clock)),
+        let asked = match (&self.cfg.cli, self.failure_from_cache) {
+            (Some(cfg), false) if wanted(self) => {
+                cli::ask_if(cfg, &*self.cfg.clock, || wanted(self))
+            }
             _ => None,
         };
         let event = match asked {
@@ -416,46 +584,73 @@ impl Driver {
 
     // -- the shared entry --------------------------------------------------------------------
 
-    /// At the end of a `handle` call that fetched under the key's lock: the entry the machine
+    /// The machine has taken the answer of a fetch made under the seat's lock: the entry it
     /// ended in is written for the other processes, and the lock is released.
     fn finish_shared_read(&mut self) {
         let fetched = self.fetched.take();
-        let Some(guard) = self.held.take() else {
+        let Some(held) = self.held.take() else {
             return;
         };
         if let Some(link) = self.cfg.cache.clone() {
-            if let Some(entry) = self.shared_entry(&link.key, fetched) {
+            if let Some(entry) = self.shared_entry(&held, fetched) {
                 let _ = link.cache.write(&entry);
             }
         }
-        drop(guard);
+        // `held` is dropped here: the seat's lock is free before anything else is asked
     }
 
-    fn shared_entry(&self, key: &str, fetched: Option<Usage>) -> Option<Entry> {
+    /// The entry to share, or `None` when what the machine ended in is not the seat's to share:
+    /// a rejected or missing sign-in, or numbers whose owner the machine has not confirmed (a
+    /// reading it holds until the account is looked up, or one it shows as "not confirmed").
+    fn shared_entry(&self, held: &Held, fetched: Option<Usage>) -> Option<Entry> {
         let m = &self.machine;
+        let seat = &held.seat;
         let now = self.now();
-        let mut entry = match (&m.state, fetched) {
-            // numbers this call read are what the others get, whether or not the machine has
-            // taken them yet (a reading may be held until its account is looked up)
-            (FetchState::Ok, Some(u)) => Entry::new(key, "ok", Some(&u), now),
-            (FetchState::Ok, None) => Entry::new(key, "ok", m.usage.as_ref(), now),
-            (FetchState::RateLimited, _) => {
-                let mut e = Entry::new(key, "rateLimited", m.usage.as_ref(), now);
+        let owns = m.numbers_account.as_deref().is_some_and(|a| {
+            identity::same_account_id(Some(a), Some(&seat.account))
+                && identity::same_organization(
+                    m.numbers_organization.as_deref(),
+                    seat.organization.as_deref(),
+                )
+        });
+        let confirmed = owns && m.held.is_none() && !m.unconfirmed;
+        // what a failed read keeps: the newer of the entry that was there and our own numbers
+        // for this seat
+        let carried = || -> Option<Usage> {
+            let before = held
+                .previous
+                .as_ref()
+                .filter(|p| seat.is_in(p))
+                .and_then(Entry::usage);
+            let own = if owns { m.usage.clone() } else { None };
+            [before, own]
+                .into_iter()
+                .flatten()
+                .max_by(|a, b| a.fetched_at.total_cmp(&b.fetched_at))
+        };
+        let mut entry = match &m.state {
+            FetchState::Ok if confirmed => {
+                let u = fetched.or_else(|| m.usage.clone())?;
+                Entry::new(&held.key, "ok", Some(&u), now)
+            }
+            FetchState::RateLimited => {
+                let mut e = Entry::new(&held.key, "rateLimited", carried().as_ref(), now);
                 e.record.next_try = Some(m.next_fetch).filter(|t| t.is_finite());
                 e
             }
-            (FetchState::Failed(why), _) => {
-                Entry::new(key, format!("failed(\"{why}\")"), m.usage.as_ref(), now)
-            }
-            // a rejected, missing or unreadable sign-in, no plan: one process's own
+            FetchState::Failed(why) => Entry::new(
+                &held.key,
+                format!("failed(\"{why}\")"),
+                carried().as_ref(),
+                now,
+            ),
+            // a rejected, missing or unreadable sign-in, no plan, or numbers of unconfirmed
+            // ownership: one process's own
             _ => return None,
         };
         entry.record.plan = m.plan.clone();
-        entry.record.numbers_account = m.numbers_account.clone();
-        entry.record.numbers_organization = m
-            .numbers_account
-            .as_ref()
-            .and(m.numbers_organization.clone());
+        entry.record.numbers_account = Some(seat.account.clone());
+        entry.record.numbers_organization = seat.organization.clone();
         Some(entry)
     }
 }
