@@ -188,6 +188,7 @@ pub fn next_backoff(previous: f64) -> f64 {
 ///   "profile": false,             // also look up the account and plan (default false)
 ///   "backoffSecs": 0,             // the caller's busy backoff so far (0: none)
 ///   "cache": { "dir": "/path", "key": "acct/org", "account": "acct", "organization": "org",
+///              "signInKey": "74036f34",
 ///              "maxAge": 60, "attemptGap": 5, "lockWaitSecs": 30, "force": false } }
 /// ```
 ///
@@ -197,14 +198,23 @@ pub fn next_backoff(previous: f64) -> f64 {
 ///
 /// **The cache** is looked at *before* the credential is read, so a fresh entry costs the host
 /// no keychain access: `key` must name the seat the credential belongs to (the host knows it;
-/// a profile that switches accounts must switch its key), and `account` and `organization`,
-/// when given, must equal the entry's `numbersAccount` and `numbersOrganization` for it to be
-/// served (and are written to the entry). An entry that says another account is read as no
+/// a profile that switches accounts must switch its key). `account` is **required** with a
+/// cache, and `organization` must be given whenever the account has one (an absent one means
+/// none): they must equal the entry's `numbersAccount` and `numbersOrganization` for it to be
+/// served, and are written to the entry. An entry that says another account is read as no
 /// entry. The cache folder is the cache's own (see [`crate::cache`]).
 ///
-/// Result: `{"outcome": "ok" | "noSignIn" | "denied" | "unreadable" | "busyElsewhere" | <a
-/// failure kind>, "now", "signInKey", "usage", "failure", "profile", "fromCache",
-/// "cacheProblem", "nextTry", "backoffSecs"}`; absent parts are `null`.
+/// **A token is believed to belong to the seat only when that is shown**, before anything is
+/// fetched or written with it: `cache.signInKey` equal to the token's key (the host vouches for
+/// it), else the profile the token answers with must name `account` and `organization`.
+/// Otherwise nothing is fetched and nothing is written: the outcome is `otherSeat` (the profile
+/// says another account or organisation, and is returned so the host can see whose token it
+/// is) or `seatUnconfirmed` (the profile could not be had).
+///
+/// Result: `{"outcome": "ok" | "noSignIn" | "denied" | "unreadable" | "busyElsewhere" |
+/// "otherSeat" | "seatUnconfirmed" | <a failure kind>, "now", "signInKey", "usage", "failure",
+/// "profile", "fromCache", "cacheProblem", "nextTry", "backoffSecs"}`; absent parts are
+/// `null`.
 ///
 /// - `nextTry` is the earliest time to ask again after a busy answer (`null` otherwise) and
 ///   `backoffSecs` the backoff to pass next time: doubled from 120 s to 600 s after a busy
@@ -266,8 +276,9 @@ pub fn claude_read_with(
         Some(c) => Some(CacheArgs {
             dir: PathBuf::from(required_text(c, "dir")?),
             key: required_text(c, "key")?.to_string(),
-            account: text(c, "account")?.map(str::to_string),
+            account: required_text(c, "account")?.to_string(),
             organization: text(c, "organization")?.map(str::to_string),
+            sign_in_key: text(c, "signInKey")?.map(str::to_string),
             policy: policy_of(c)?,
         }),
         None => None,
@@ -318,6 +329,8 @@ pub fn claude_read_with(
 
     let mut from_cache = false;
     let mut next_try = None;
+    // the profile the seat check already looked up (no second request for it)
+    let mut profile_known: Option<Profile> = None;
     // the token and the sign-in's key, kept for the profile look, then dropped
     let kept: Option<(String, Secret)>;
     let result: Result<Usage, Failure> = match link {
@@ -334,19 +347,33 @@ pub fn claude_read_with(
             let slot: RefCell<Option<Result<Usage, Failure>>> = RefCell::new(None);
             let token_slot: RefCell<Option<(String, Secret)>> = RefCell::new(None);
             let missing: RefCell<Option<&'static str>> = RefCell::new(None);
+            // a token that is not the seat's: nothing is fetched with it or written for it
+            let refused: RefCell<Option<(&'static str, String, Option<Profile>)>> =
+                RefCell::new(None);
+            let looked_up: RefCell<Option<Profile>> = RefCell::new(None);
             let refreshed = cache.refresh_if(
                 &a.key,
                 &a.policy,
                 &*clock,
                 |e| a.accepts(e) && served(e).is_some(),
                 |previous| match credential() {
-                    Ok((key, token)) => {
-                        let r = client.fetch_usage(&token);
-                        let made = entry_of(&r, previous, &a.key, clock.now(), backoff, a);
-                        *slot.borrow_mut() = Some(r);
-                        *token_slot.borrow_mut() = Some((key, token));
-                        made
-                    }
+                    Ok((key, token)) => match a.seat_of(&client, &key, &token) {
+                        TokenSeat::Confirmed(profile) => {
+                            *looked_up.borrow_mut() = profile;
+                            let r = client.fetch_usage(&token);
+                            let made = entry_of(&r, previous, &a.key, clock.now(), backoff, a);
+                            *slot.borrow_mut() = Some(r);
+                            *token_slot.borrow_mut() = Some((key, token));
+                            made
+                        }
+                        other => {
+                            *refused.borrow_mut() = Some(match other {
+                                TokenSeat::Other(p) => ("otherSeat", key, Some(p)),
+                                _ => ("seatUnconfirmed", key, None),
+                            });
+                            (Entry::new(&a.key, "expired", None, clock.now()), false)
+                        }
+                    },
                     Err(word) => {
                         // no sign-in is one process's own: nothing is written
                         *missing.borrow_mut() = Some(word);
@@ -357,6 +384,21 @@ pub fn claude_read_with(
             if let Some(word) = missing.into_inner() {
                 return Ok(no_sign_in(word));
             }
+            if let Some((outcome, key, profile)) = refused.into_inner() {
+                return Ok(json!({
+                    "outcome": outcome,
+                    "now": clock.now(),
+                    "signInKey": key,
+                    "usage": Value::Null,
+                    "failure": Value::Null,
+                    "profile": profile.as_ref().map_or(Value::Null, profile_value),
+                    "fromCache": false,
+                    "cacheProblem": opt(refreshed.problem),
+                    "nextTry": Value::Null,
+                    "backoffSecs": backoff,
+                }));
+            }
+            profile_known = looked_up.into_inner();
             kept = token_slot.into_inner();
             cache_problem = refreshed.problem.clone();
             if refreshed.served == Served::Busy {
@@ -393,7 +435,7 @@ pub fn claude_read_with(
     let profile = kept
         .as_ref()
         .filter(|_| want_profile && reached)
-        .and_then(|(_, token)| client.look_up_profile(token));
+        .and_then(|(_, token)| profile_known.or_else(|| client.look_up_profile(token)));
     let key = kept.as_ref().map(|(k, _)| k.clone());
     drop(kept);
 
@@ -412,23 +454,56 @@ pub fn claude_read_with(
 struct CacheArgs {
     dir: PathBuf,
     key: String,
-    account: Option<String>,
+    account: String,
     organization: Option<String>,
+    /// The sign-in key (`signInKey`) the host says belongs to the seat: a token with this key
+    /// needs no profile look to be believed.
+    sign_in_key: Option<String>,
     policy: Policy,
 }
 
 impl CacheArgs {
-    /// The entry is for the account and organisation the request names (when it names any).
+    /// The entry is for the account and organisation the request names.
     fn accepts(&self, e: &Entry) -> bool {
-        let Some(account) = &self.account else {
-            return true;
-        };
-        identity::same_account_id(Some(account), e.record.numbers_account.as_deref())
+        identity::same_account_id(Some(&self.account), e.record.numbers_account.as_deref())
             && identity::same_organization(
                 self.organization.as_deref(),
                 e.record.numbers_organization.as_deref(),
             )
     }
+
+    /// Whose the token is, before anything is read with it or written for it: the host's own
+    /// word (`signInKey` equal to the token's key), else the profile the token answers with.
+    fn seat_of(&self, client: &ClaudeClient, key: &str, token: &Secret) -> TokenSeat {
+        if self.sign_in_key.as_deref() == Some(key) {
+            return TokenSeat::Confirmed(None);
+        }
+        match client.look_up_profile(token) {
+            None => TokenSeat::Unconfirmed,
+            Some(p) => {
+                let same = identity::same_account_id(Some(&self.account), p.account_id.as_deref())
+                    && identity::same_organization(
+                        self.organization.as_deref(),
+                        p.organization_id.as_deref(),
+                    );
+                if same {
+                    TokenSeat::Confirmed(Some(p))
+                } else {
+                    TokenSeat::Other(p)
+                }
+            }
+        }
+    }
+}
+
+/// Whose a token is, as far as the request can tell.
+enum TokenSeat {
+    /// The seat the cache names (with the profile that said so, when one was looked up).
+    Confirmed(Option<Profile>),
+    /// Another account or organisation.
+    Other(Profile),
+    /// The profile could not be had (offline, rejected, no reply): not known.
+    Unconfirmed,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -492,8 +567,8 @@ fn entry_of(
     seat: &CacheArgs,
 ) -> (Entry, bool) {
     let stamp = |mut e: Entry| {
-        e.record.numbers_account = seat.account.clone();
-        e.record.numbers_organization = seat.account.as_ref().and(seat.organization.clone());
+        e.record.numbers_account = Some(seat.account.clone());
+        e.record.numbers_organization = seat.organization.clone();
         e
     };
     match r {

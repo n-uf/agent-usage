@@ -370,6 +370,25 @@ impl Cache {
         }
         let guard = match self.lock(key, policy.lock_wait) {
             Ok(g) => g,
+            Err(e) if e.kind() != io::ErrorKind::TimedOut => {
+                // the lock could not be made or taken (a folder that cannot be written to, a
+                // lock file that is not a file): nobody is "busy elsewhere", so the read is
+                // made, for this caller only, and the problem is said
+                let previous = self.read(key, clock.now());
+                if let Some(p) = &previous {
+                    if serves(p) {
+                        return serve(p.clone());
+                    }
+                }
+                let (mut entry, _) = fetch(previous.as_ref());
+                entry.key = key.to_string();
+                entry.written_at = clock.now();
+                return Refreshed {
+                    entry: Some(entry),
+                    served: Served::FetchedUnshared,
+                    problem: Some(format!("cache lock: {e}")),
+                };
+            }
             Err(e) => {
                 // the holder may have finished just as the wait ended
                 if let Some(e2) = self.read(key, clock.now()) {

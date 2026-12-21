@@ -513,6 +513,9 @@ impl Driver {
                 });
                 self.fetch_direct(req)
             }
+            // a lock that could not be made (a folder that cannot be written to): nobody is
+            // busy, so the read is made without the cache and nothing is written
+            Err(e) if e.kind() != std::io::ErrorKind::TimedOut => self.fetch_direct(req),
             Err(_) => {
                 // the holder may have finished just as the wait ended
                 if let Some(e) = link.cache.read(&key, clock.now()) {

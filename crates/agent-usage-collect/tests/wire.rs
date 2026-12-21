@@ -68,6 +68,8 @@ fn a_bad_request_is_refused_before_any_credential_is_read() {
         json!([1]),
         json!({"now": "soon"}),
         json!({"now": NOW, "cache": {"dir": "/x"}}),
+        // a cache names the seat: its account is required
+        json!({"now": NOW, "cache": {"dir": "/x", "key": "k"}}),
         json!({"now": NOW, "timeoutSecs": 99999}),
     ] {
         let e = claude_read(&req, &*c.boxed(), Some(Box::new(t.clone()))).unwrap_err();
@@ -129,7 +131,7 @@ fn every_failure_class_has_its_word() {
 #[test]
 fn with_a_cache_the_second_call_is_served_and_a_rejection_is_not_shared() {
     let dir = TempDir::new("wire-cache");
-    let cache = json!({"dir": dir.path(), "key": "acct-1/org-1"});
+    let cache = json!({"dir": dir.path(), "key": "acct-1/org-1", "account": "acct-1", "organization": "org-1"});
     let t = FakeTransport::new();
     let c = FakeCredentials::token("t");
     let first = read(
@@ -156,7 +158,7 @@ fn with_a_cache_the_second_call_is_served_and_a_rejection_is_not_shared() {
     let t2 = FakeTransport::new();
     t2.reply("usage", 401, "{}");
     let v = read(
-        json!({"now": NOW, "profile": false, "cache": {"dir": dir2.path(), "key": "k"}}),
+        json!({"now": NOW, "profile": false, "cache": {"dir": dir2.path(), "key": "k", "account": "acct-1", "organization": "org-1"}}),
         &t2,
         &c,
     );
@@ -171,7 +173,8 @@ fn a_busy_answer_is_shared_with_the_floor_of_the_backoff() {
     let t = FakeTransport::new();
     t.reply("usage", 429, "{}");
     let c = FakeCredentials::token("t");
-    let cache = json!({"dir": dir.path(), "key": "k"});
+    let cache =
+        json!({"dir": dir.path(), "key": "k", "account": "acct-1", "organization": "org-1"});
     let first = read(json!({"now": NOW, "cache": cache}), &t, &c);
     // (the call's own time moves on from `now`, so a time is "about" now plus the backoff)
     let near = |v: &Value, t: f64| (v.as_f64().unwrap() - t).abs() < 2.0;
@@ -229,7 +232,7 @@ fn a_fresh_entry_is_served_before_the_credential_is_read() {
     let dir = TempDir::new("wire-nocred");
     let t = FakeTransport::new();
     let c = FakeCredentials::token("t");
-    let cache = json!({"dir": dir.path(), "key": "acct-1/org-1"});
+    let cache = json!({"dir": dir.path(), "key": "acct-1/org-1", "account": "acct-1", "organization": "org-1"});
     read(json!({"now": NOW, "cache": cache}), &t, &c);
     assert_eq!(c.reads.load(Ordering::SeqCst), 1);
     let v = read(json!({"now": NOW + 5.0, "cache": cache}), &t, &c);
@@ -247,12 +250,15 @@ fn an_entry_of_another_account_is_not_served() {
     let dir = TempDir::new("wire-seat");
     let t = FakeTransport::new();
     let c = FakeCredentials::token("t");
-    let seat = |account: &str, org: &str| json!({"dir": dir.path(), "key": "profile-work", "account": account, "organization": org});
-    read(
-        json!({"now": NOW, "cache": seat("acct-1", "org-1")}),
+    let first = read(
+        json!({"now": NOW, "cache": {"dir": dir.path(), "key": "profile-work", "account": "acct-1", "organization": "org-1"}}),
         &t,
         &c,
     );
+    // (the fake sign-in answers with acct-1's profile: the host vouches for it below, with the
+    // sign-in key it knows, as it does when the folder really is signed in to another account)
+    let sign_in = first["signInKey"].clone();
+    let seat = |account: &str, org: &str| json!({"dir": dir.path(), "key": "profile-work", "account": account, "organization": org, "signInKey": sign_in});
     assert_eq!(t.count("usage"), 1);
     // the same profile folder, now signed in to another account: its numbers are not ours
     let v = read(
@@ -287,10 +293,11 @@ fn a_failed_read_keeps_the_numbers_and_the_time_of_the_entry_before_it() {
     let dir = TempDir::new("wire-carry");
     let t = FakeTransport::new();
     let c = FakeCredentials::token("t");
-    let cache = json!({"dir": dir.path(), "key": "k"});
+    let cache =
+        json!({"dir": dir.path(), "key": "k", "account": "acct-1", "organization": "org-1"});
     read(json!({"now": NOW, "cache": cache}), &t, &c);
     t.reply("usage", 429, "{}");
-    let forced = json!({"dir": dir.path(), "key": "k", "force": true});
+    let forced = json!({"dir": dir.path(), "key": "k", "account": "acct-1", "organization": "org-1", "force": true});
     let v = read(json!({"now": NOW + 100.0, "cache": forced}), &t, &c);
     assert_eq!(v["outcome"], "busy");
     let e = cache_read(&json!({"dir": dir.path(), "key": "k", "now": NOW + 101.0})).unwrap();
@@ -310,7 +317,7 @@ fn a_lock_held_elsewhere_for_the_whole_wait_is_busy_elsewhere_and_costs_nothing(
     let cache = agent_usage_collect::Cache::open(dir.path()).unwrap();
     let _held = cache.lock("k", std::time::Duration::from_secs(1)).unwrap();
     let v = read(
-        json!({"now": NOW, "cache": {"dir": dir.path(), "key": "k", "lockWaitSecs": 0.1}, "backoffSecs": 120}),
+        json!({"now": NOW, "cache": {"dir": dir.path(), "key": "k", "account": "acct-1", "lockWaitSecs": 0.1}, "backoffSecs": 120}),
         &t,
         &c,
     );
@@ -335,7 +342,7 @@ fn two_processes_with_clocks_a_fraction_apart_make_one_request() {
             let t = SlowTransport(FakeTransport::new(), counter);
             let c = FakeCredentials::token("t");
             claude_read(
-                &json!({"now": now, "cache": {"dir": path, "key": "k"}}),
+                &json!({"now": now, "cache": {"dir": path, "key": "k", "account": "acct-1", "organization": "org-1"}}),
                 &*c.boxed(),
                 Some(Box::new(t)),
             )
@@ -371,6 +378,113 @@ impl agent_usage_collect::Transport for SlowTransport {
         }
         self.0.get(req)
     }
+}
+
+const OTHER_PROFILE: &str = r#"{
+  "account": {"uuid": "acct-2", "email_address": "bob@example.com"},
+  "organization": {"uuid": "org-2", "name": "Main"}
+}"#;
+
+#[test]
+fn a_token_of_another_account_is_not_filed_under_the_named_seat() {
+    // the host still believes acct-1; its keychain already holds acct-2's token
+    let dir = TempDir::new("wire-wrong-seat");
+    let t = FakeTransport::new();
+    t.reply("profile", 200, OTHER_PROFILE);
+    let c = FakeCredentials::token("token-of-acct-2");
+    let cache = json!({"dir": dir.path(), "key": "acct-1/org-1", "account": "acct-1", "organization": "org-1"});
+    let v = read(json!({"now": NOW, "profile": true, "cache": cache}), &t, &c);
+    assert_eq!(v["outcome"], "otherSeat");
+    assert!(
+        v["usage"].is_null(),
+        "no numbers are given for the wrong seat"
+    );
+    assert_eq!(
+        v["profile"]["accountId"], "acct-2",
+        "who it is, for the host"
+    );
+    assert_eq!(t.count("usage"), 0, "nothing was fetched with it");
+    let e =
+        cache_read(&json!({"dir": dir.path(), "key": "acct-1/org-1", "now": NOW + 1.0})).unwrap();
+    assert!(e["entry"].is_null(), "and nothing was written");
+    // the right organisation of the right account is the seat; another organisation is not
+    let t = FakeTransport::new();
+    t.reply("profile", 200, PROFILE_OF_ACCT_1_OTHER_ORG);
+    let v = read(json!({"now": NOW, "cache": cache}), &t, &c);
+    assert_eq!(v["outcome"], "otherSeat");
+    assert_eq!(t.count("usage"), 0);
+}
+
+const PROFILE_OF_ACCT_1_OTHER_ORG: &str = r#"{
+  "account": {"uuid": "acct-1", "email_address": "ann@example.com"},
+  "organization": {"uuid": "org-9", "name": "Lab"}
+}"#;
+
+#[test]
+fn a_seat_that_cannot_be_confirmed_is_not_fetched_for_either() {
+    let dir = TempDir::new("wire-unconfirmed");
+    let t = FakeTransport::new();
+    t.reply("profile", 500, "{}");
+    let c = FakeCredentials::token("t");
+    let cache =
+        json!({"dir": dir.path(), "key": "k", "account": "acct-1", "organization": "org-1"});
+    let v = read(json!({"now": NOW, "cache": cache}), &t, &c);
+    assert_eq!(v["outcome"], "seatUnconfirmed");
+    assert_eq!(t.count("usage"), 0);
+    assert!(
+        cache_read(&json!({"dir": dir.path(), "key": "k", "now": NOW})).unwrap()["entry"].is_null()
+    );
+}
+
+#[test]
+fn a_sign_in_key_the_host_vouches_for_needs_no_profile_look() {
+    let dir = TempDir::new("wire-vouched");
+    let t = FakeTransport::new();
+    let c = FakeCredentials::token("t");
+    let key = read(json!({"now": NOW}), &t, &c)["signInKey"].clone();
+    let t = FakeTransport::new();
+    let cache = json!({"dir": dir.path(), "key": "k", "account": "acct-1", "organization": "org-1", "signInKey": key});
+    let v = read(json!({"now": NOW, "cache": cache}), &t, &c);
+    assert_eq!(v["outcome"], "ok");
+    assert_eq!(t.count("profile"), 0);
+    // another token under the same word of the host is looked at: it is not the one vouched for
+    let t = FakeTransport::new();
+    t.reply("profile", 200, OTHER_PROFILE);
+    let other = FakeCredentials::token("another-token");
+    let v = read(
+        json!({"now": NOW + 400.0, "cache": cache, "profile": false}),
+        &t,
+        &other,
+    );
+    assert_eq!(v["outcome"], "otherSeat");
+}
+
+#[test]
+fn a_folder_that_cannot_be_locked_is_not_busy_elsewhere() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("wire-ro");
+    let ro = dir.path().join("c");
+    std::fs::create_dir(&ro).unwrap();
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let cache = json!({"dir": ro, "key": "k", "account": "acct-1", "organization": "org-1"});
+    for i in 0..2 {
+        let t = FakeTransport::new();
+        let c = FakeCredentials::token("t");
+        let v = read(
+            json!({"now": NOW + 1000.0 * f64::from(i), "cache": cache}),
+            &t,
+            &c,
+        );
+        assert_eq!(v["outcome"], "ok", "the read is made for this caller");
+        assert!(
+            v["cacheProblem"]
+                .as_str()
+                .is_some_and(|p| p.contains("lock")),
+            "{v}"
+        );
+        assert_eq!(t.count("usage"), 1);
+    }
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]
