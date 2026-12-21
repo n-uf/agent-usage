@@ -130,9 +130,12 @@ pub fn path(first: &[String], rest: Option<&str>) -> String {
         .join(":")
 }
 
-/// The calling process's environment as a map (entries that are not UTF-8 are left out).
+/// The calling process's environment as a map. An entry whose name or value is not UTF-8 is
+/// left out (`std::env::vars` would panic on it; a host's environment is not ours to police).
 pub fn current() -> BTreeMap<String, String> {
-    std::env::vars().collect()
+    std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -175,6 +178,17 @@ mod tests {
         assert_eq!(env["CLAUDE_CONFIG_DIR"], "/Users/ann/.claude-work");
         assert_eq!(env["DISABLE_TELEMETRY"], "1");
         assert_eq!(env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
+    }
+
+    #[test]
+    fn a_variable_that_is_not_utf8_is_left_out_not_a_panic() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let name = "AGENT_USAGE_TEST_NON_UTF8";
+        std::env::set_var(name, OsString::from_vec(vec![0x66, 0xff, 0x6f]));
+        let env = current();
+        std::env::remove_var(name);
+        assert!(!env.contains_key(name));
     }
 
     #[test]
