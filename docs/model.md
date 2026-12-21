@@ -48,9 +48,88 @@ Host operations: the contract's 21 shared ones (all but `reader.script`) plus
   endpointSource?="endpoint"}` answers `{reader, state}`; `reader` is a snapshot.
 - `reader.handle {reader, event}` answers `{reader, actions, state, failing, inFlight}`.
   `reader` is the next snapshot; keep it as text between calls.
+- `reader.view {reader, now}` answers the view below.
+- `reader.resume {reader}` answers `{reader, state}`: the snapshot after a restart (below).
+- `reader.renews_in {reader, folder}` answers `{renewsIn}`: a renewal may run in the folder as
+  it is now. `folder` is the seat the folder is signed in to (`{account, organization, email}`)
+  or `null`; true for a profile linked to no account, or to the folder's own.
+- `reader.may_renew_by_itself {reader, autoRenew, folder, lastAttempt, now}` answers
+  `{mayRenewByItself}`: Renew is on, none is under way, the folder is not on another account
+  (as last seen nor now), and the last try (`lastAttempt`, or `null`) was a renewal spacing ago
+  or more.
 
-`host::ReaderHandle` is the typed form (`new`, `machine`, `snapshot`, `restore`, `handle_json`),
-with `event_from_json`, `actions_to_json`, `usage_to_json`, `usage_from_json`.
+`host::ReaderHandle` is the typed form (`new`, `machine`, `snapshot`, `restore`, `resume`,
+`view`, `handle_json`), with `event_from_json`, `actions_to_json`, `usage_to_json`,
+`usage_from_json`.
+
+### A reading as the event form
+
+In a host's call, `usage.parse` answers its contract members **and** a `reading` member, and
+`usage.claude_code` has `reading` inside its `usage`: the reading as `usage_to_json` writes it
+(`fiveHour`, `fiveHourResets`, `weekly`, `weeklyResets`, `fetchedAt`, `source`, `scoped`,
+`credits` with exact decimal text, `noFiveHour`). That object goes unchanged as `usage` of a
+`usageAnswer` event, resets and credits included. (The contract's call answers only the
+contract's members.) `profile.parse` also answers `organizationName` (trimmed; `null` when
+absent or empty). `pace.compute` in a host's call refuses a snapshot without `at`.
+
+### Events
+
+- `provider` in a seat of an event (`profile.linked`, `folderLooked.seen`) defaults to
+  `claude`.
+- `usageFailed.failure` is the event's own form (`"rateLimited"`, `{"http": 500}`,
+  `{"network": "..."}`) or the failure object `au_claude_read` returns: `{"kind": "busy"}`
+  (rate limited), `{"kind": "http", "httpStatus": 500}`, `{"kind": "offline"}`,
+  `{"kind": "network", "message": "..."}`, and `signInRejected`, `unexpectedReply`,
+  `signInGone`, `noLimits` by `kind`.
+- A member an event (or a reading in it) does not have is refused with the word that names
+  it: `not an event: unknown field "status_line", expected ...`.
+
+### The reader's view
+
+`au_reader_view(reader, now)` / `reader.view` / `ReaderHandle::view(now)`: what a host shows of
+the reader, so that it needs no private state. A time that is not known is `null`; so is any
+member that has nothing.
+
+```json
+{ "state": "failed(\"HTTP 500\")", "stateKind": "failed", "failureReason": "HTTP 500",
+  "usage": { "fiveHour": 42.0, "fiveHourResets": 1800003600, "weekly": 7.5,
+             "weeklyResets": 1800086400, "fetchedAt": 1800000001, "source": "endpoint",
+             "scoped": [], "credits": null, "noFiveHour": false },
+  "held": { "usage": { "...": "a reading" }, "key": "74036f34" },
+  "unconfirmed": false, "creditsAt": 1800000001,
+  "numbersOwner": "ann@example.com", "numbersAccount": "acct-1",
+  "numbersOrganization": "org-1", "numbersKey": "74036f34",
+  "generation": 3, "stopped": false, "renewing": false,
+  "nextFetch": 1800000300, "noPlanSince": null, "plan": "Max 5x", "renewNote": null,
+  "failing": true, "inFlight": false, "onOtherAccount": false, "watchesSignIn": false,
+  "resetReadAt": 1800007202 }
+```
+
+- `state`: the state's word as the Swift raw value (a failure's reason is escaped in it);
+  `stateKind`: the word without the reason (`idle`, `ok`, `noLogin`, `expired`, `failed`, ...);
+  `failureReason`: the reason as plain text, `null` unless `stateKind` is `failed`.
+- `usage`: the numbers kept; `held`: a reading not yet confirmed as the account's, with its
+  sign-in key; `unconfirmed`: the numbers' account could not be confirmed; `creditsAt`: when
+  credits were last read.
+- `numbersOwner` (the email), `numbersAccount`, `numbersOrganization`, `numbersKey`: whose the
+  numbers are and the sign-in key they were read with.
+- `generation`: bumps when the folder or the account read changes (answers asked for before it
+  are dropped); `stopped`; `renewing`: a renewal is running; `renewNote`: why the last one
+  ended.
+- `nextFetch`: when the next read is due (`null`: at once); `noPlanSince`; `plan`.
+- `failing`: the last read failed; `inFlight`: a read is under way; `onOtherAccount`: the
+  folder is signed in to another account than the profile's; `watchesSignIn`: the folder's
+  record should be watched for a sign-in; `resetReadAt`: when to read again for a full limit's
+  reset (`null`: none planned).
+
+### Restarting a reader
+
+A snapshot taken while a read was in flight, restored as it was (`restore`, `au_reader_restore`),
+is still waiting for an answer that the program that was performing it will never give. After a
+restart use **`resume`** (`ReaderHandle::resume`, `reader.resume`, `au_reader_resume`): the read
+under way (and a renewal) is forgotten, answers still to come are the old generation's and are
+dropped, and the next `tick` reads again, the sign-in first. The numbers, the state and whose
+they are stay.
 
 ### JSON forms
 

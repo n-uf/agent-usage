@@ -120,7 +120,8 @@ scripts/smoke.sh       # links it from C and from Swift (import AgentUsage)
 `build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0` **without**
 the `http` feature (no TLS stack; the host supplies the network), checks that the library has
 no Security.framework symbol and no build-machine path, and prints the sha256 of the three
-files. Build paths are remapped, so the library does not depend on where it was built. This is
+files. Build paths are remapped (for Rust and for the C a dependency compiles), so the library
+holds no build path and does not depend on where it was built. This is
 what cl_audit vendors. Link with `-lresolv` (and libSystem, as always); no framework is needed.
 
 `AGENT_USAGE_FEATURES=http scripts/build-mac.sh` adds the collector's own transport (`ureq`
@@ -142,3 +143,6 @@ shared cache, the C ABI, where each Swift file went, and the decisions made.
 ## Licence
 
 PolyForm Perimeter License 1.0.1, the same as cl_audit. See [`LICENSE`](LICENSE).
+
+Not affiliated with Anthropic. "Claude" is a trademark of Anthropic, PBC; this project only
+reads the usage limits that a user's own Claude sign-in is shown.

@@ -51,8 +51,9 @@ pub struct HttpResponse {
 /// Why there is no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportError {
-    /// No connection at all (no network, name not found, connection lost): the reader says
-    /// "offline" and does not ask Claude Code instead.
+    /// No connection at all (no network or route, a connection that was lost): the reader says
+    /// "offline" and does not ask Claude Code instead. A refused connection and a name that
+    /// does not resolve are not this: they are [`TransportError::Other`].
     Offline,
     /// Any other failure, in short words without a URL, a header or a token.
     Other(String),

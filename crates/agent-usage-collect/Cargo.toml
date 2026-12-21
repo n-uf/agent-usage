@@ -2,6 +2,7 @@
 name = "agent-usage-collect"
 description = "The machine side of agent-usage: HTTP and claude CLI readers, shared cache and lock, driven by the model's reader state machine. Never reads credentials itself."
 version.workspace = true
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license-file = "../../LICENSE"

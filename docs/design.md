@@ -107,12 +107,14 @@ sequenceDiagram
 ## Decisions
 
 - **Pure model, no I/O.** Time is an argument. This is what makes WASM, FFI and plain-data tests
-  possible, and it is enforced by what the crate depends on: `serde_json` only.
+  possible, and it is enforced by what the crate depends on: `serde` (with its derive) and
+  `serde_json` only.
 - **Exact money.** `Decimal` holds a 128-bit mantissa and a scale. Amounts are built from
   `amount_minor` and its exponent, or from `used_credits` with `decimal_places`, without a float.
   An exponent outside -18..18 makes the amount unknown. `eval` writes money as a JSON number
   (the contract requires numbers) and adds `usedDecimal` / `capDecimal` as exact text.
-- **Rust 1.80, one dependency.** `serde_json` only; the ISO 8601 parser is written in the crate.
+- **Rust 1.80, two dependencies.** `serde` (derive) and `serde_json`; the ISO 8601 parser is
+  written in the crate.
 - **Strict where cl_audit is strict.** `record.decode` copies Swift's `JSONDecoder`: a known key
   of the wrong type makes the whole record absent. Elsewhere readers are tolerant, as in Swift.
 - **Machine state out, rules in.** The reader state machine returns actions
@@ -132,7 +134,7 @@ sequenceDiagram
 ## Stage 2: `agent-usage-collect`
 
 Everything that touches the network, a process or a file. Dependencies: `agent-usage-model`,
-`serde_json`, `libc` and (feature `http`, on by default) `ureq`.
+`serde_json`, `libc` and (feature `http`, on by default) `ureq`. (Through the model, `serde` too.)
 
 ### The boundary and the credential rule
 
@@ -177,7 +179,7 @@ User-Agent, 20 s) and classifies the answer exactly as `Reader.finish` does, int
 
 | Answer | Class | Reader state it leads to |
 | --- | --- | --- |
-| 200 with a usage body | `Ok(Usage)` (read at the answer's time, source `Anthropic`) | `ok` |
+| 200 with a usage body | `Ok(Usage)` (read at the answer's time, source `endpoint`) | `ok` |
 | 200 with any other body | `UnexpectedReply` | `failed("unexpected reply")`, then Claude Code is asked |
 | 401, 403 | `SignInRejected` | `expired`, a renewal is considered, Claude Code is not asked |
 | 429 | `RateLimited` | `rateLimited`, backoff 120 s doubling to 600 s, Claude Code is asked |
@@ -199,9 +201,10 @@ lookup has no timeout of its own: both are known limits of that transport). A ho
 stack implements `Transport`; from C that is the `AuHost.http` callback (below), which is what
 cl_audit uses so that system proxies, PAC files and the user's certificate authorities apply.
 
-How a failure is classified: a lost or refused connection, no route and a broken pipe are
-`offline` (and the claude fallback is not asked); a name that does not resolve is **not**
-offline (it is "name lookup failed", a network failure); a timeout is a network failure; a
+How a failure is classified: a lost connection, no route, no network and a broken pipe are
+`offline` (and the claude fallback is not asked); a refused connection and a name that does
+not resolve are **not** offline (they are network failures, as likely a proxy, a captive
+portal or a typo as no network; Claude Code is asked); a timeout is a network failure; a
 body cut short is a transport error, never a parsed reply. The token's copy in the
 `Authorization` header is overwritten when the call returns (the `ureq` request's own copies
 of it are not ours to wipe).
@@ -228,7 +231,8 @@ A port of cl_audit's `ClaudeUsageAsk` and cl_kit's `ClaudeAsk`:
   what the leader leaves in its group is killed before it is reaped. The leader is Running,
   Ended (a zombie, still ours) or Gone (someone else reaped it, as with SIGCHLD ignored): a
   signal is sent to the group only while the leader is ours, so it never reaches a pid given
-  to someone else. `Asked.stop` says which step ended it. Output lines are cut at 4 MB. A
+  to someone else. `Asked.stop` says which step ended it. An output line longer than 4 MB is dropped whole, up
+  to its end, and never parsed (not cut and read in part). A
   run waits for the process-wide gate first and then asks once more whether it is still
   wanted (a reading that landed meanwhile cancels it).
 - The numbers are read by the model (`usage::from_claude_code`), and "answered with no limits"
@@ -364,6 +368,16 @@ flowchart TD
   `failed("busy elsewhere")`): no `claude` ask, no
   request. On the wire it is the outcome `busyElsewhere`, and the credential is read only
   once the lock is held, so a host sees no keychain prompt for a read that is not made.
+- **Only a lock timeout is "busy elsewhere".** A lock that cannot be made at all (a folder
+  that is not writable, say) reads unshared and reports `cacheProblem`; one process's broken
+  folder never reads as another process being busy.
+- **A token is filed only under the seat it is shown to belong to.** With a cache,
+  `au_claude_read` needs `account` (and takes `organization`), and before it fetches it checks
+  the token: `cache.signInKey` equal to the token's key (the host vouches for it), or the
+  profile looked up with the token names that account and organization. A token of another
+  account is the outcome `otherSeat` (with that account's `profile`), one whose account cannot
+  be looked up is `seatUnconfirmed`: nothing is fetched and nothing is written for either, so
+  one account's numbers cannot land in another's entry.
 - `au_claude_read` answers `nextTry` and `backoffSecs` after a busy answer and takes the
   caller's `backoffSecs` back (120 s doubling to 600 s, 0 after an ok), the reader's rule.
 - The profile look is skipped after offline or a rejected sign-in, and is off by default on
@@ -385,7 +399,9 @@ tested without a C compiler) or the model.
 | `void au_free(char *)` | releases any returned string; `NULL` is fine |
 | `char *au_eval(op, input_json)` | `host::eval`: the model's rules with the host's clock (`now`, and `source` where numbers are read, are required) |
 | `AuReader *au_reader_new(config_json, char **error)`, `au_reader_restore(snapshot_json, char **error)` | a reader over `host::ReaderHandle`; `NULL` and the error object in `*error` when the input is not usable |
+| `AuReader *au_reader_resume(snapshot_json, char **error)` | a reader from a snapshot after a restart: the read in flight is forgotten and the next tick reads again |
 | `char *au_reader_handle(reader, event_json)` | one event in, `{actions, state, failing, inFlight}` out; a bad event leaves the reader unchanged |
+| `char *au_reader_view(reader, now)` | what a host shows of the reader: state, numbers, whose they are, what is due (`docs/model.md`, "The reader's view") |
 | `char *au_reader_snapshot(reader)`, `void au_reader_free(reader)` | the whole state as JSON to keep and restore; release |
 | `char *au_claude_read(request_json, const AuHost *host)` | one direct read: sign-in and network from the host's callbacks, usage, optionally profile and plan; optional shared cache |
 | `void au_http_respond(sink, status, body, len)`, `void au_http_fail(sink, kind, words)` | the host's answer inside its `http` callback; the body is copied and cut at `max_body` |

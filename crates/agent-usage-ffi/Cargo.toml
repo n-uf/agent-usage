@@ -2,6 +2,7 @@
 name = "agent-usage-ffi"
 description = "C ABI over agent-usage: a static library (libagent_usage.a) for Swift and other hosts."
 version.workspace = true
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license-file = "../../LICENSE"

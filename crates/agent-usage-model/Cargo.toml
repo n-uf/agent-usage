@@ -2,6 +2,7 @@
 name = "agent-usage-model"
 description = "Pure model and rules for reading AI-agent subscription usage limits (no I/O, no clock)."
 version.workspace = true
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license-file = "../../LICENSE"
