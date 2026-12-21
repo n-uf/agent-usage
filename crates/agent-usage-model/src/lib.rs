@@ -6,12 +6,14 @@
 //! comes in as input, data comes in as JSON values, and results go out as values.
 
 pub mod decimal;
+pub mod headline;
 pub mod identity;
 pub mod json;
 pub mod limits;
 pub mod model;
 pub mod pace;
 pub mod plan;
+pub mod record;
 pub mod status;
 pub mod time;
 pub mod usage;
