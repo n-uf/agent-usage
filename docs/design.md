@@ -132,7 +132,7 @@ Everything that touches the network, a process or a file. Dependencies: `agent-u
 flowchart LR
     subgraph host["Host (Swift app, test, other Rust)"]
         kc["its own credential reader<br/>(Keychain stays in Swift)"]
-        net["its own network stack<br/>(optional)"]
+        net["its own network stack<br/>(URLSession in cl_audit)"]
     end
     subgraph collect["agent-usage-collect"]
         drv["Driver"]
@@ -141,7 +141,7 @@ flowchart LR
         cache["shared cache"]
     end
     kc -- "Credentials::sign_in -> Secret" --> drv
-    net -. "Transport (or the ureq default)" .-> cl
+    net -. "Transport (C: AuHost.http; or the ureq default)" .-> cl
     drv --> cl
     drv --> cli
     drv --> cache
@@ -182,10 +182,21 @@ account and organisation ids, the organisation's name and the plan facts, all re
 model's parsers.
 
 A `Transport` is one GET (`HttpRequest` with the token kept apart from the other headers so no
-print of a request shows it). The default, `UreqTransport`, is `ureq` over rustls with the
+print of a request shows it). The default, `UreqTransport` (cargo feature `http`, on by default
+in `agent-usage-collect`, **off in the macOS static library**), is `ureq` over rustls with the
 `ring` provider and the bundled Mozilla roots: no native-tls, no Security.framework, no system
 trust store. Redirects are not followed (the token goes only to the host it was built for);
-proxies come from the environment. A host with its own stack implements `Transport`.
+proxies come from the environment (`HTTPS_PROXY`; `NO_PROXY` is **not** honoured, and the DNS
+lookup has no timeout of its own: both are known limits of that transport). A host with its own
+stack implements `Transport`; from C that is the `AuHost.http` callback (below), which is what
+cl_audit uses so that system proxies, PAC files and the user's certificate authorities apply.
+
+How a failure is classified: a lost or refused connection, no route and a broken pipe are
+`offline` (and the claude fallback is not asked); a name that does not resolve is **not**
+offline (it is "name lookup failed", a network failure); a timeout is a network failure; a
+body cut short is a transport error, never a parsed reply. The token's copy in the
+`Authorization` header is overwritten when the call returns (the `ureq` request's own copies
+of it are not ours to wipe).
 
 ### The `claude` fallback
 
@@ -194,7 +205,10 @@ A port of cl_audit's `ClaudeUsageAsk` and cl_kit's `ClaudeAsk`:
 - `claude -p --strict-mcp-config --no-session-persistence --input-format stream-json
   --output-format stream-json --verbose --tools "" --setting-sources ""
   --disable-slash-commands --settings {"disableAllHooks":true}`, in a fresh temporary folder
-  (mode 0700, removed after), its own process group, stderr dropped.
+  (mode 0700, removed after), its own process group, stderr dropped. On macOS it is started
+  with `posix_spawn` and `POSIX_SPAWN_CLOEXEC_DEFAULT` (no descriptor of the host leaks into
+  it), with signals reset to default and none blocked, so a host that ignores SIGTERM or
+  SIGCHLD does not change how `claude` ends.
 - The environment is cl_kit's allow-list (`environment::make`): who and where the user is,
   language, proxies and certificates; never a key, token, another provider, base URL or extra
   headers. `CLAUDE_CONFIG_DIR` is the profile's folder (unset for the default one), `claude`'s
@@ -203,8 +217,12 @@ A port of cl_audit's `ClaudeUsageAsk` and cl_kit's `ClaudeAsk`:
   The run ends on the `get_usage` answer, on `claude`'s end, or after the timeout (30 s).
 - The stop is step by step, each a grace (1.5 s) after the last: the input closed (a
   stream-json `claude` ends at its input's end), SIGTERM to the group, SIGKILL to the group;
-  what the leader leaves in its group is killed before it is reaped, so a signal never reaches
-  a pid given to someone else. `Asked.stop` says which step ended it.
+  what the leader leaves in its group is killed before it is reaped. The leader is Running,
+  Ended (a zombie, still ours) or Gone (someone else reaped it, as with SIGCHLD ignored): a
+  signal is sent to the group only while the leader is ours, so it never reaches a pid given
+  to someone else. `Asked.stop` says which step ended it. Output lines are cut at 4 MB. A
+  run waits for the process-wide gate first and then asks once more whether it is still
+  wanted (a reading that landed meanwhile cancels it).
 - The numbers are read by the model (`usage::from_claude_code`), and "answered with no limits"
   is told from a failed run (`claude_code_said_no_limits`).
 - One run at a time in the process. The path of `claude` is the host's; the profile's folder
@@ -259,9 +277,28 @@ file under a folder the host gives (mode 0700, files 0600):
 <dir>/<key>.lock   an empty file `flock` is taken on (never deleted)
 ```
 
-The key is the host's: the seat key (`identity::seat_key`) when the seat is known, else the
-profile id. In the file name every byte other than letters, digits, `.` (not first), `_` and `-`
-is `%xx`, and a long key is cut and given a hash, so two keys never share a file.
+The key is a **seat's**, never a profile's: `identity::seat_key(account, organization)`, so a
+profile that switches account moves to another file and never shows one seat's numbers as
+another's. The `Driver` takes it from its profile lookup (one lookup first when the seat is not
+yet known; no seat known means no cache for that read, and a reading it could not tie to the
+seat is never written). On the wire (`au_claude_read`) the host gives the `key` and may add
+`account` / `organization`, which an entry must match to be served. In the file name every byte
+other than letters, digits, `.` (not first), `_` and `-` is `%xx`, and a long key is cut and
+given a hash, so two keys never share a file.
+
+**The folder is the cache's alone.** It is created 0700 and must be owned by the effective user
+with no group or other write, and not be a link; entries are opened with `O_NOFOLLOW`. It is
+never cl_audit's `usage-n-uf/status` folder: **cl_audit's status files stay its widget's
+source** (one file per profile, written by the app itself, read by the widget); the cache is
+separate, per seat, and a file there that is valid JSON without a `cache` object is never
+replaced. An entry with a newer `cache.version` than this build knows is never overwritten by
+it, and one that fails the key check reads as absent.
+
+**Time across processes.** Each call gets `now` from the host once, and moves on from it by a
+monotonic clock, so a wall-clock step during a call changes nothing. Entries are stamped in the
+writer's wall time, which another process's clock may differ from by a little: an entry up to
+5 s "from the future" counts as written now, and a `nextTry` more than the reader's own cap
+(600 s) ahead is not believed.
 
 **The file is a usage-contract status record** (`contract/usage-file.md`), so any reader of that
 contract, and the model's `record.decode`, reads it, plus one `cache` object that contract
@@ -297,7 +334,7 @@ flowchart TD
     A["refresh(key)"] --> B{"entry good enough?<br/>ok and younger than maxAge,<br/>or nextTry ahead,<br/>or written under attemptGap ago"}
     B -- yes --> S["serve it (no lock)"]
     B -- no --> L["flock the key's lock file<br/>(wait up to lockWait)"]
-    L -- timed out --> U["fetch for oneself,<br/>write nothing"]
+    L -- timed out --> U["busy elsewhere:<br/>no credential read, no request,<br/>nothing written"]
     L -- got it --> C{"read again:<br/>refreshed meanwhile?"}
     C -- yes --> S
     C -- no --> F["fetch (HTTP, then claude on a failure),<br/>write temp file + fsync + rename,<br/>unlock"]
@@ -309,9 +346,19 @@ flowchart TD
 - **Refreshing takes the lock.** N processes that find the entry old at the same moment make
   one request; the other N-1 wait for the lock, find the new entry, and serve it. The kernel
   drops a lock with its process, so none goes stale.
-- The driver holds the lock from the direct read through the fallback to the end of its
-  `handle` call, then writes the entry the machine ended in. Others that find a failure
-  entry serve that failure and do not ask Claude Code again (whoever wrote it has).
+- The driver holds the lock from the direct read through the fallback, writes the entry the
+  machine ended in and releases the lock **before** the profile and plan lookups. Others that
+  find a failure entry serve that failure and do not ask Claude Code again (whoever wrote it
+  has). A failure entry carries the previous numbers and their `updatedAt` along, so a
+  failed attempt does not blank what is known; an `ok` entry older than the reader's own
+  reading is not served to it.
+- On a lock timeout the machine is told `failed("busy elsewhere")`: no `claude` ask, no
+  request. On the wire it is the outcome `busyElsewhere`, and the credential is read only
+  once the lock is held, so a host sees no keychain prompt for a read that is not made.
+- `au_claude_read` answers `nextTry` and `backoffSecs` after a busy answer and takes the
+  caller's `backoffSecs` back (120 s doubling to 600 s, 0 after an ok), the reader's rule.
+- The profile look is skipped after offline or a rejected sign-in, and is off by default on
+  the wire (`"profile": true` asks for it).
 - "Refresh now" skips a young entry (it keeps a two-second one so two windows asking at once
   make one read) and ignores `nextTry`.
 
@@ -328,7 +375,8 @@ tested without a C compiler) or the model.
 | `const char *au_version(void)` | the version; static, never `NULL`, never freed |
 | `void au_free(char *)` | releases any returned string; `NULL` is fine |
 | `char *au_eval(op, input_json)` | the contract operations; **the contract/test surface**, not the production one (some fix the clock and source) |
-| `char *au_claude_read(request_json, au_credential_cb, ctx)` | one direct read: sign-in from the callback, usage, and by default profile and plan; optional shared cache |
+| `char *au_claude_read(request_json, const AuHost *host)` | one direct read: sign-in and network from the host's callbacks, usage, optionally profile and plan; optional shared cache |
+| `void au_http_respond(sink, status, body, len)`, `void au_http_fail(sink, kind, words)` | the host's answer inside its `http` callback; the body is copied and cut at `max_body` |
 | `char *au_claude_ask(request_json)` | the `claude` fallback |
 | `char *au_cache_read(request_json)` | a shared entry, no lock |
 | `char *au_find_claude(request_json)` | cl_audit's file-only places for `claude` |
@@ -341,6 +389,18 @@ tested without a C compiler) or the model.
   is refused before any credential is read.
 - The credential callback fills an opaque sink through `au_credential_provide` before it
   returns, so Swift can hand over a token inside `withCString` and the library copies it.
+- **The host supplies the network.** `AuHost { size, ctx, credential, http }` (`size` makes the
+  struct extensible: a field past it reads as absent). The `http` callback receives an
+  `AuHttpRequest` (url, a `name, value, ..., NULL` header array with no secret, `bearer`
+  valid only during the callback, `timeout_secs`, `max_body`) and answers it with
+  `au_http_respond` or `au_http_fail` (0 offline, 1 timed out, 2 other) **before it
+  returns**; it runs on the calling thread, so the host blocks it (a semaphore around a
+  `URLSession` task, never on its main thread) and follows redirects only to `https` on the
+  same host. The library overwrites its copy of the bearer when the callback returns. A
+  callback that never answers is a network failure ("the host gave no reply"). With no
+  callback, a build **with** the `http` cargo feature uses `ureq`; a build without it (the
+  macOS library) answers `noTransport`. `tests/smoke.swift` is the reference `URLSession`
+  implementation, and cl_audit keeps URLSession for system proxies, PAC and user CAs.
 - Panics never cross: every entry point is in `catch_unwind`, which needs unwinding, so the
   release profile is `opt-level = "z"`, `lto`, `codegen-units = 1`, `strip` and
   **`panic = "unwind"`** (never `abort`).

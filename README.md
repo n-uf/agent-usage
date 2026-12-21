@@ -70,9 +70,19 @@ let client = ClaudeClient::with_default_transport();
 let usage = client.fetch_usage(&Secret::new(token_from_my_keychain_reader))?; // Result<Usage, Failure>
 ```
 
-From C or Swift, `au_claude_read(request_json, callback, ctx)` does the same with a credential
-callback, and `au_claude_ask` is the `claude` fallback; see
-[`crates/agent-usage-ffi/include/agent_usage.h`](crates/agent-usage-ffi/include/agent_usage.h).
+From C or Swift, `au_claude_read(request_json, host)` does the same. The host (an `AuHost`)
+gives two callbacks: one for the token and one for the network, so the app's own `URLSession`
+makes the request (system proxies, PAC files and the user's certificate authorities apply) and
+this library links no TLS stack. `au_claude_ask` is the `claude` fallback; see
+[`crates/agent-usage-ffi/include/agent_usage.h`](crates/agent-usage-ffi/include/agent_usage.h)
+and the `URLSession` example in `crates/agent-usage-ffi/tests/smoke.swift`.
+
+A read request always carries `now` (the host's clock; the call's own time moves on from it):
+
+```json
+{ "now": 1800000000, "timeoutSecs": 20, "profile": false,
+  "cache": { "dir": "/path/to/a/cache/folder", "key": "ann@example.com/lab" } }
+```
 
 ## Running the tests
 
@@ -83,6 +93,11 @@ cargo fmt --check
 cargo build -p agent-usage-model --target wasm32-unknown-unknown --release
 ```
 
+`crates/agent-usage-model/tests/contract.rs` runs every file in `contract/cases/` through
+`eval` and compares with cl_audit's rules (only the keys the case names are checked, an absent
+key equals null, numbers match within 1e-6). It prints a count per file and fails on any
+mismatch, on a duplicate id, on an operation no case uses and on one `eval` does not implement.
+
 The collector's tests use fakes only: a fake transport for every outcome class (200, 401, 403,
 429, 5xx, offline, garbage), a fake `claude` shell script
 (`crates/agent-usage-collect/tests/fixtures/fake-claude.sh`) for the fallback including
@@ -92,18 +107,18 @@ no real credentials and no real `claude` are used.
 ## The macOS static library
 
 ```sh
-~/.claude/bin/heavy.sh --short -- scripts/build-mac.sh   # dist/mac/{libagent_usage.a,agent_usage.h,module.modulemap}
-~/.claude/bin/heavy.sh --short -- scripts/smoke.sh       # links it from C and from Swift (import AgentUsage)
+scripts/build-mac.sh   # dist/mac/{libagent_usage.a,agent_usage.h,module.modulemap}
+scripts/smoke.sh       # links it from C and from Swift (import AgentUsage)
 ```
 
-`build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0`, checks that
-the library has no Security.framework symbol, and prints the sha256 of the three files. This is
+`build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0` **without**
+the `http` feature (no TLS stack; the host supplies the network), checks that the library has
+no Security.framework symbol and no build-machine path, and prints the sha256 of the three
+files. Build paths are remapped, so the library does not depend on where it was built. This is
 what cl_audit vendors. Link with `-lresolv` (and libSystem, as always); no framework is needed.
 
-`crates/agent-usage-model/tests/contract.rs` runs every file in `contract/cases/` through
-`eval` and compares with cl_audit's rules (only the keys the case names are checked, an absent
-key equals null, numbers match within 1e-6). It prints a count per file and fails on any
-mismatch, on a duplicate id, on an operation no case uses and on one `eval` does not implement.
+`AGENT_USAGE_FEATURES=http scripts/build-mac.sh` adds the collector's own transport (`ureq`
+over rustls) for a host that has no network of its own; see [`THIRD-PARTY.md`](THIRD-PARTY.md).
 
 ## The contract copy
 
