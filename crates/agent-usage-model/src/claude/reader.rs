@@ -32,15 +32,18 @@
 //!   limits for the folder's sign-in. Never from a busy answer alone. Then no usage is read at
 //!   the interval's pace: the profile is looked at about every hour.
 
+use crate::claude::plan::{PlanFacts, PlanVerdict};
 use crate::identity::same_organization;
 use crate::limits::{is_full, reset_passed};
-use crate::model::{Credits, Seat, Usage};
-use crate::plan::{PlanFacts, PlanVerdict};
-use crate::time::{Epoch, DISTANT_FUTURE, DISTANT_PAST};
-use std::collections::HashMap;
+use crate::model::{Credits, Seat, Source, Usage};
+use crate::time::{wire, Epoch, DISTANT_FUTURE, DISTANT_PAST};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The reader's intervals: cl_audit's values by default; `poll` is the profile's read interval.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Timing {
     pub poll: f64,
     /// No sign-in yet, or one in an unknown form: looked for again this often.
@@ -77,12 +80,12 @@ pub struct Timing {
     pub renew_spacing: f64,
     /// How the host names the usage endpoint as a source (its numbers carry no credits of their
     /// own when it gave none).
-    pub endpoint_source: String,
+    pub endpoint_source: Source,
 }
 
 impl Timing {
     /// cl_audit's values for a read interval of `poll` seconds.
-    pub fn new(poll: f64, endpoint_source: impl Into<String>) -> Timing {
+    pub fn new(poll: f64, endpoint_source: Source) -> Timing {
         Timing {
             poll,
             sign_in_retry: 60.0,
@@ -101,14 +104,16 @@ impl Timing {
             new_sign_in_retries: 4,
             new_sign_in_step: 15.0,
             renew_spacing: 1800.0,
-            endpoint_source: endpoint_source.into(),
+            endpoint_source,
         }
     }
 }
 
 /// How a profile's last read went. Kept in the status record as its words (`ok`,
 /// `rateLimited`, `failed("HTTP 500")`), so the names are data: they must not change.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "camelCase")]
 pub enum FetchState {
     Idle,
     Ok,
@@ -180,7 +185,13 @@ fn escape(why: &str) -> String {
 }
 
 /// A sign-in as read, without its token: what the reader decides on.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum SignInRead {
     Token {
         key: String,
@@ -212,7 +223,9 @@ impl SignInRead {
 }
 
 /// The endpoint's answer, or why there is none.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "camelCase")]
 pub enum Failure {
     /// 401 or 403: the sign-in was rejected (expired).
     SignInRejected,
@@ -234,15 +247,24 @@ pub enum Failure {
 pub const OFFLINE: &str = "offline";
 
 /// What the host asks the endpoint (or the lookup) with.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Request {
     pub key: String,
     pub generation: u32,
     pub asked: Epoch,
 }
 
-/// What happened.
-#[derive(Clone, Debug)]
+/// What happened. In JSON an event is an object whose `event` member names it (`tick`,
+/// `signInRead`, `usageAnswer`...) and whose other members are the variant's fields in
+/// camelCase; a time is seconds since 1970.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(
+    tag = "event",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Event {
     /// The periodic tick: the status line file's numbers (if it has fresh ones), and whether
     /// the profile's folder is there to read.
@@ -372,7 +394,13 @@ pub enum Event {
 /// What the host must do, in the order given.
 // (a short-lived command value: boxing the one reading it can carry would only hide it)
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Action {
     /// Read the sign-in, then hand it back as `SignInRead` with this generation.
     ReadSignIn { generation: u32 },
@@ -403,7 +431,7 @@ pub enum Action {
         now: Epoch,
     },
     /// Plan a read at this time (a full limit's reset), or cancel the planned one.
-    PlanResetRead(Option<Epoch>),
+    PlanResetRead { at: Option<Epoch> },
     /// The folder signed in to another account.
     StartedOver,
     /// Linked to another account it does not read yet: look at the folder afresh.
@@ -420,6 +448,7 @@ pub enum Action {
 
 /// How a sign-in or a reading's account relates to the account the profile is linked to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Belongs {
     /// The profile is linked to no account (or none is expected): nothing to compare.
     NotLinked,
@@ -443,13 +472,15 @@ impl Belongs {
 
 /// What names an account: a seat (the folder's record), or an address.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Clue {
     Seat(Option<Seat>),
     Address(Option<String>),
 }
 
 /// A reading held until its token's account is known.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Held {
     pub usage: Usage,
     pub key: String,
@@ -461,72 +492,82 @@ enum Outcome {
     Failed(Failure),
 }
 
-/// One profile's reader.
-#[derive(Clone, Debug)]
+/// One profile's reader: its state is private, read through the getters, and the whole of it
+/// goes to JSON and back with [`ReaderMachine::snapshot`] and [`ReaderMachine::restore`], so a
+/// host that must not keep it in memory (a server, between two calls) can keep the text.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReaderMachine {
-    pub timing: Timing,
+    timing: Timing,
     // the profile
-    pub linked: Option<Seat>,
+    linked: Option<Seat>,
     /// The last account the folder's record named (the sign-in watch).
-    pub seen: Option<Seat>,
+    seen: Option<Seat>,
     // the numbers and whose they are
-    pub usage: Option<Usage>,
-    pub credits_at: Option<Epoch>,
-    pub state: FetchState,
-    pub plan: Option<String>,
-    pub login_email: Option<String>,
-    pub login_account: Option<String>,
-    pub login_organization: Option<String>,
-    pub profile_for: Option<String>,
+    usage: Option<Usage>,
+    credits_at: Option<Epoch>,
+    state: FetchState,
+    plan: Option<String>,
+    login_email: Option<String>,
+    login_account: Option<String>,
+    login_organization: Option<String>,
+    profile_for: Option<String>,
     /// The account the numbers were read for; `None` while it is not known, and for a status
     /// line file (which names none).
-    pub numbers_owner: Option<String>,
-    pub numbers_account: Option<String>,
-    pub numbers_organization: Option<String>,
-    pub numbers_key: Option<String>,
-    pub held: Option<Held>,
+    numbers_owner: Option<String>,
+    numbers_account: Option<String>,
+    numbers_organization: Option<String>,
+    numbers_key: Option<String>,
+    held: Option<Held>,
     /// Readings in a row held for the key being held.
-    pub held_reads: u32,
+    held_reads: u32,
     /// The numbers are a reading whose account could not be confirmed.
-    pub unconfirmed: bool,
-    owner_by_key: HashMap<String, String>,
-    account_by_key: HashMap<String, String>,
-    organization_by_key: HashMap<String, String>,
-    pub lookup_fails: u32,
-    pub next_lookup: Epoch,
+    unconfirmed: bool,
+    owner_by_key: BTreeMap<String, String>,
+    account_by_key: BTreeMap<String, String>,
+    organization_by_key: BTreeMap<String, String>,
+    lookup_fails: u32,
+    #[serde(with = "wire")]
+    next_lookup: Epoch,
     // the plan
-    pub no_plan_since: Option<Epoch>,
-    pub plan_facts: Option<PlanFacts>,
-    pub plan_key: Option<String>,
-    pub plan_checked_at: Epoch,
+    no_plan_since: Option<Epoch>,
+    plan_facts: Option<PlanFacts>,
+    plan_key: Option<String>,
+    #[serde(with = "wire")]
+    plan_checked_at: Epoch,
     claude_no_limits_key: Option<String>,
-    pub next_plan_check: Epoch,
+    #[serde(with = "wire")]
+    next_plan_check: Epoch,
     // the sign-in and the schedule
-    pub kept: Option<SignInRead>,
-    pub last_login_read: Epoch,
+    kept: Option<SignInRead>,
+    #[serde(with = "wire")]
+    last_login_read: Epoch,
+    #[serde(with = "wire")]
     expired_line_at: Epoch,
-    pub login_rejected: bool,
-    pub force_login_read: bool,
-    pub next_fetch: Epoch,
-    pub backoff: f64,
-    pub in_flight: bool,
+    login_rejected: bool,
+    force_login_read: bool,
+    #[serde(with = "wire")]
+    next_fetch: Epoch,
+    backoff: f64,
+    in_flight: bool,
     asked_key: Option<String>,
     falling_back_from: Option<Failure>,
-    pub last_asked: Epoch,
+    #[serde(with = "wire")]
+    last_asked: Epoch,
     /// The next save writes the record even when nothing changed.
-    pub rewrite_due: bool,
-    pub stopped: bool,
+    rewrite_due: bool,
+    stopped: bool,
     /// When the folder signed in to another account: older answers and status lines are the
     /// old account's.
-    pub sign_in_changed_at: Option<Epoch>,
-    pub sign_in_retries: u32,
+    sign_in_changed_at: Option<Epoch>,
+    sign_in_retries: u32,
     unsettled_key: Option<String>,
     /// Bumped when the folder or the account read changes: an answer asked for before is
-    /// dropped.
-    pub generation: u32,
+    /// dropped. It wraps (only equality is asked of it).
+    generation: u32,
     // renewing
-    pub renew_note: Option<String>,
-    pub renewing: bool,
+    renew_note: Option<String>,
+    renewing: bool,
 }
 
 impl ReaderMachine {
@@ -551,9 +592,9 @@ impl ReaderMachine {
             held: None,
             held_reads: 0,
             unconfirmed: false,
-            owner_by_key: HashMap::new(),
-            account_by_key: HashMap::new(),
-            organization_by_key: HashMap::new(),
+            owner_by_key: BTreeMap::new(),
+            account_by_key: BTreeMap::new(),
+            organization_by_key: BTreeMap::new(),
             lookup_fails: 0,
             next_lookup: DISTANT_PAST,
             no_plan_since: None,
@@ -582,6 +623,193 @@ impl ReaderMachine {
             renew_note: None,
             renewing: false,
         }
+    }
+
+    /// The reader's whole state as JSON, for a host that keeps it between calls. Restore it
+    /// with [`ReaderMachine::restore`]; the form is this crate's own and changes with it, so it
+    /// is for keeping, not for reading by other programs.
+    pub fn snapshot(&self) -> Value {
+        // (a plain tree of numbers, texts and flags: it always serialises)
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    /// A reader from a [`ReaderMachine::snapshot`]. Fails, with the reason in words, on
+    /// anything that is not one.
+    pub fn restore(snapshot: &Value) -> Result<ReaderMachine, String> {
+        ReaderMachine::deserialize(snapshot).map_err(|e| e.to_string())
+    }
+
+    // -- what the host may ask of the state ------------------------------------------------------
+
+    /// The intervals in use.
+    pub fn timing(&self) -> &Timing {
+        &self.timing
+    }
+    /// The account the profile is linked to, when it is.
+    pub fn linked(&self) -> Option<&Seat> {
+        self.linked.as_ref()
+    }
+    /// The last account the folder's record named.
+    pub fn seen(&self) -> Option<&Seat> {
+        self.seen.as_ref()
+    }
+    /// The numbers held now, whose they are is [`ReaderMachine::numbers_owner`].
+    pub fn usage(&self) -> Option<&Usage> {
+        self.usage.as_ref()
+    }
+    /// When the credits of the numbers were read.
+    pub fn credits_at(&self) -> Option<Epoch> {
+        self.credits_at
+    }
+    /// How the last read went.
+    pub fn state(&self) -> &FetchState {
+        &self.state
+    }
+    /// The sign-in's plan word.
+    pub fn plan(&self) -> Option<&str> {
+        self.plan.as_deref()
+    }
+    /// The address of the account the kept sign-in belongs to.
+    pub fn login_email(&self) -> Option<&str> {
+        self.login_email.as_deref()
+    }
+    /// That account's id.
+    pub fn login_account(&self) -> Option<&str> {
+        self.login_account.as_deref()
+    }
+    /// That account's organisation id.
+    pub fn login_organization(&self) -> Option<&str> {
+        self.login_organization.as_deref()
+    }
+    /// The key of the sign-in whose account is known.
+    pub fn profile_for(&self) -> Option<&str> {
+        self.profile_for.as_deref()
+    }
+    /// The address of the account the numbers were read for; `None` while it is not known,
+    /// and for a status line file (which names none).
+    pub fn numbers_owner(&self) -> Option<&str> {
+        self.numbers_owner.as_deref()
+    }
+    /// The id of the account the numbers were read for.
+    pub fn numbers_account(&self) -> Option<&str> {
+        self.numbers_account.as_deref()
+    }
+    /// That account's organisation id.
+    pub fn numbers_organization(&self) -> Option<&str> {
+        self.numbers_organization.as_deref()
+    }
+    /// The key of the sign-in the numbers were read with.
+    pub fn numbers_key(&self) -> Option<&str> {
+        self.numbers_key.as_deref()
+    }
+    /// A reading held until its sign-in's account is known.
+    pub fn held(&self) -> Option<&Held> {
+        self.held.as_ref()
+    }
+    /// How many readings in a row were held for the key held.
+    pub fn held_reads(&self) -> u32 {
+        self.held_reads
+    }
+    /// The numbers are a reading whose account could not be confirmed.
+    pub fn unconfirmed(&self) -> bool {
+        self.unconfirmed
+    }
+    /// How many account lookups in a row failed.
+    pub fn lookup_fails(&self) -> u32 {
+        self.lookup_fails
+    }
+    /// The earliest time to look an account up again (`DISTANT_PAST`: now).
+    pub fn next_lookup(&self) -> Epoch {
+        self.next_lookup
+    }
+    /// Since when the account has had no plan.
+    pub fn no_plan_since(&self) -> Option<Epoch> {
+        self.no_plan_since
+    }
+    /// The last plan facts of the profile reply.
+    pub fn plan_facts(&self) -> Option<&PlanFacts> {
+        self.plan_facts.as_ref()
+    }
+    /// The key of the sign-in the plan facts are for.
+    pub fn plan_key(&self) -> Option<&str> {
+        self.plan_key.as_deref()
+    }
+    /// When the plan facts were read.
+    pub fn plan_checked_at(&self) -> Epoch {
+        self.plan_checked_at
+    }
+    /// The earliest time to look at the profile again while there is no plan.
+    pub fn next_plan_check(&self) -> Epoch {
+        self.next_plan_check
+    }
+    /// The sign-in as last read (without its token).
+    pub fn kept(&self) -> Option<&SignInRead> {
+        self.kept.as_ref()
+    }
+    /// When the sign-in was last read.
+    pub fn last_login_read(&self) -> Epoch {
+        self.last_login_read
+    }
+    /// The endpoint rejected the kept sign-in.
+    pub fn login_rejected(&self) -> bool {
+        self.login_rejected
+    }
+    /// The sign-in is read at the next tick whatever the schedule.
+    pub fn force_login_read(&self) -> bool {
+        self.force_login_read
+    }
+    /// The earliest time of the next read (`DISTANT_PAST`: now).
+    pub fn next_fetch(&self) -> Epoch {
+        self.next_fetch
+    }
+    /// The busy backoff in seconds (0: none).
+    pub fn backoff(&self) -> f64 {
+        self.backoff
+    }
+    /// A read is under way.
+    pub fn in_flight(&self) -> bool {
+        self.in_flight
+    }
+    /// The failure of the direct read that Claude Code is being asked about.
+    pub fn falling_back_from(&self) -> Option<&Failure> {
+        self.falling_back_from.as_ref()
+    }
+    /// When the last read was asked.
+    pub fn last_asked(&self) -> Epoch {
+        self.last_asked
+    }
+    /// The next save writes the record even when nothing changed.
+    pub fn rewrite_due(&self) -> bool {
+        self.rewrite_due
+    }
+    /// The profile was removed.
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+    /// When the folder last signed in to another account.
+    pub fn sign_in_changed_at(&self) -> Option<Epoch> {
+        self.sign_in_changed_at
+    }
+    /// How many times the sign-in was read again since that change.
+    pub fn sign_in_retries(&self) -> u32 {
+        self.sign_in_retries
+    }
+    /// Counts the changes of folder or account: an answer asked for under another generation
+    /// is dropped. It wraps; compare it only for equality.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+    /// The sign-in key Claude Code last said "no limits" for (supporting evidence of no plan).
+    pub fn claude_no_limits_key(&self) -> Option<&str> {
+        self.claude_no_limits_key.as_deref()
+    }
+    /// What the last renewal said.
+    pub fn renew_note(&self) -> Option<&str> {
+        self.renew_note.as_deref()
+    }
+    /// A renewal is under way.
+    pub fn renewing(&self) -> bool {
+        self.renewing
     }
 
     /// The endpoint did not answer the last time (an error, or busy).
@@ -732,7 +960,7 @@ impl ReaderMachine {
                 let reads_new_already = !folder_moved
                     && self.belongs(&Clue::Seat(self.seen.clone()), None) == Belongs::Same;
                 if folder_moved {
-                    self.generation += 1;
+                    self.generation = self.generation.wrapping_add(1);
                 }
                 let mut out = Vec::new();
                 if !reads_new_already {
@@ -751,7 +979,7 @@ impl ReaderMachine {
                 self.kept = None;
                 self.forget_numbers_owner();
                 self.forget_plan();
-                self.generation += 1;
+                self.generation = self.generation.wrapping_add(1);
                 self.sign_in_changed_at = Some(now);
                 vec![Action::ForgetSignIn]
             }
@@ -939,7 +1167,7 @@ impl ReaderMachine {
             }
             Event::Stop => {
                 self.stopped = true;
-                vec![Action::PlanResetRead(None)]
+                vec![Action::PlanResetRead { at: None }]
             }
         }
     }
@@ -1114,7 +1342,10 @@ impl ReaderMachine {
                 self.next_plan_check = now + self.timing.no_plan_recheck;
                 self.next_fetch = self.next_plan_check;
                 self.rewrite_due = true;
-                vec![Action::NoPlanBegan { since }, Action::PlanResetRead(None)]
+                vec![
+                    Action::NoPlanBegan { since },
+                    Action::PlanResetRead { at: None },
+                ]
             }
         }
     }
@@ -1185,7 +1416,7 @@ impl ReaderMachine {
         self.forget_numbers_owner();
         self.sign_in_changed_at = Some(now);
         self.sign_in_retries = 0;
-        self.generation += 1; // answers under way are the old account's
+        self.generation = self.generation.wrapping_add(1); // answers under way are the old account's
         self.next_fetch = DISTANT_PAST;
         vec![Action::ForgetSignIn, Action::StartedOver]
     }
@@ -1450,7 +1681,7 @@ impl ReaderMachine {
             // (a key already shown as not confirmed stays shown so, read after read)
             if !(self.unconfirmed && self.numbers_key.as_deref() == Some(key)) {
                 self.held_reads = if self.held.as_ref().is_some_and(|h| h.key == key) {
-                    self.held_reads + 1
+                    self.held_reads.saturating_add(1)
                 } else {
                     1
                 };
@@ -1521,7 +1752,9 @@ impl ReaderMachine {
             credits_before: before,
             now,
         });
-        out.push(Action::PlanResetRead(self.reset_read_at(now)));
+        out.push(Action::PlanResetRead {
+            at: self.reset_read_at(now),
+        });
         out
     }
 
@@ -1625,7 +1858,7 @@ impl ReaderMachine {
         {
             return vec![];
         }
-        self.sign_in_retries += 1;
+        self.sign_in_retries = self.sign_in_retries.saturating_add(1);
         self.force_login_read = true;
         self.next_fetch = now + self.timing.new_sign_in_step * f64::from(self.sign_in_retries);
         vec![Action::SignInNotThereYet]
@@ -1633,9 +1866,11 @@ impl ReaderMachine {
 
     /// The account lookup failed: tried again later, a little later each time.
     fn lookup_failed(&mut self, now: Epoch) {
-        self.lookup_fails += 1;
-        let wait = (self.timing.lookup_retry * 2f64.powi(self.lookup_fails as i32 - 1))
-            .min(self.timing.lookup_cap);
+        self.lookup_fails = self.lookup_fails.saturating_add(1);
+        // (the doubling is long past the cap by the 30th failure: the exponent stops there, so
+        // a count near the top of a u32 never wraps through an i32)
+        let doublings = self.lookup_fails.min(60) as i32 - 1;
+        let wait = (self.timing.lookup_retry * 2f64.powi(doublings)).min(self.timing.lookup_cap);
         self.next_lookup = now + wait;
     }
 }

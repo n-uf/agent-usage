@@ -201,6 +201,44 @@ impl Ord for Decimal {
     }
 }
 
+/// In JSON a decimal is its exact text (`"4.20"`): a number would pass through a float.
+impl serde::Serialize for Decimal {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+/// Reads the exact text (`"4.20"`); a JSON integer is read as a whole number, any other number
+/// is refused (it would have been through a float).
+impl<'de> serde::Deserialize<'de> for Decimal {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Decimal, D::Error> {
+        use serde::de::{Error, Visitor};
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Decimal;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a decimal as text, like \"4.20\"")
+            }
+            fn visit_str<E: Error>(self, s: &str) -> Result<Decimal, E> {
+                Decimal::parse(s).ok_or_else(|| E::custom(format!("not a decimal amount: {s:?}")))
+            }
+            fn visit_i64<E: Error>(self, i: i64) -> Result<Decimal, E> {
+                Ok(Decimal {
+                    mantissa: i128::from(i),
+                    scale: 0,
+                })
+            }
+            fn visit_u64<E: Error>(self, i: u64) -> Result<Decimal, E> {
+                Ok(Decimal {
+                    mantissa: i128::from(i),
+                    scale: 0,
+                })
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sign = if self.mantissa < 0 { "-" } else { "" };

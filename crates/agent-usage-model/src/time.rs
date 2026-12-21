@@ -15,6 +15,53 @@ pub const DISTANT_FUTURE: Epoch = f64::INFINITY;
 /// The clock of a case that names none: 2027-01-15T08:00:00Z.
 pub const CONTRACT_NOW: Epoch = 1_800_000_000.0;
 
+/// `#[serde(with = "wire")]` for a time that may be one of the two infinities (JSON has no
+/// infinity): a finite time is a number, `-inf` is `"distantPast"` and `+inf` `"distantFuture"`.
+pub mod wire {
+    use serde::de::{Error, Visitor};
+    use serde::{Deserializer, Serializer};
+    use std::fmt;
+
+    pub fn serialize<S: Serializer>(t: &f64, s: S) -> Result<S::Ok, S::Error> {
+        if t.is_nan() {
+            Err(serde::ser::Error::custom("a time is not a number"))
+        } else if t.is_finite() {
+            s.serialize_f64(*t)
+        } else if *t < 0.0 {
+            s.serialize_str("distantPast")
+        } else {
+            s.serialize_str("distantFuture")
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = f64;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("seconds since 1970, \"distantPast\" or \"distantFuture\"")
+            }
+            fn visit_f64<E: Error>(self, x: f64) -> Result<f64, E> {
+                Ok(x)
+            }
+            fn visit_i64<E: Error>(self, x: i64) -> Result<f64, E> {
+                Ok(x as f64)
+            }
+            fn visit_u64<E: Error>(self, x: u64) -> Result<f64, E> {
+                Ok(x as f64)
+            }
+            fn visit_str<E: Error>(self, s: &str) -> Result<f64, E> {
+                match s {
+                    "distantPast" => Ok(f64::NEG_INFINITY),
+                    "distantFuture" => Ok(f64::INFINITY),
+                    other => Err(E::custom(format!("not a time: {other:?}"))),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// A time as Anthropic's replies write it: a number of seconds (a number above 1e12 is
 /// milliseconds), or an ISO 8601 text with a zone, with or without fractional seconds.
 pub fn parse_date(v: Option<&Value>) -> Option<Epoch> {

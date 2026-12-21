@@ -6,7 +6,7 @@
 
 use crate::decimal::Decimal;
 use crate::json::{self, Obj};
-use crate::model::{Credits, ScopedLimit, Usage};
+use crate::model::{Credits, ScopedLimit, Source, Usage};
 use crate::time::{parse_date, Epoch};
 use serde_json::Value;
 
@@ -22,8 +22,8 @@ pub fn percent(w: &Obj) -> Option<f64> {
 /// and the `{limits: [{type, percent, resets_at}]}` variant (any kind naming "seven" or "week"
 /// is the week). `None` when the reply holds no window number at all.
 ///
-/// `now`: when it was read. `source`: how the caller names where the numbers came from.
-pub fn from_api(body: &Value, now: Epoch, source: &str) -> Option<Usage> {
+/// `now`: when it was read. `source`: where the numbers came from.
+pub fn from_api(body: &Value, now: Epoch, source: Source) -> Option<Usage> {
     let j = body.as_object()?;
     let mut u = Usage::empty(now, source);
     if let Some(w) = json::obj(j.get("five_hour")) {
@@ -77,7 +77,7 @@ pub fn from_claude_code_output(
     output: &str,
     request_id: &str,
     now: Epoch,
-    source: &str,
+    source: Source,
 ) -> Option<Usage> {
     from_claude_code(&claude_code_lines(output), request_id, now, source)
 }
@@ -100,7 +100,7 @@ pub fn from_claude_code(
     lines: &[Value],
     request_id: &str,
     now: Epoch,
-    source: &str,
+    source: Source,
 ) -> Option<Usage> {
     let r = matching_response(lines, request_id)?;
     if json::string(r.get("subtype")) != Some("success") {
@@ -418,7 +418,10 @@ mod tests {
                 "limit": {"amount_minor": 5000, "currency": "EUR", "exponent": 99},
             },
         });
-        let c = from_api(&body, 0.0, "t").unwrap().credits.unwrap();
+        let c = from_api(&body, 0.0, Source::Endpoint)
+            .unwrap()
+            .credits
+            .unwrap();
         assert_eq!(c.used, None);
         assert_eq!(c.cap, None);
         assert_eq!(c.currency.as_deref(), Some("EUR"));
@@ -427,7 +430,10 @@ mod tests {
             "five_hour": {"utilization": 1.0},
             "spend": {"used": {"amount_minor": 420, "currency": "USD"}, "limit": {"currency": "USD"}},
         });
-        let c = from_api(&body, 0.0, "t").unwrap().credits.unwrap();
+        let c = from_api(&body, 0.0, Source::Endpoint)
+            .unwrap()
+            .credits
+            .unwrap();
         assert_eq!(c.used.unwrap().to_string(), "4.20");
         assert_eq!(c.cap, None);
         // `cap` is used where `limit` has no amount
@@ -436,7 +442,10 @@ mod tests {
             "spend": {"used": {"amount_minor": 420, "currency": "USD"}, "limit": {"currency": "USD"},
                       "cap": {"amount_minor": 5000}},
         });
-        let c = from_api(&body, 0.0, "t").unwrap().credits.unwrap();
+        let c = from_api(&body, 0.0, Source::Endpoint)
+            .unwrap()
+            .credits
+            .unwrap();
         assert_eq!(c.cap.unwrap().to_string(), "50.00");
     }
 
@@ -463,11 +472,11 @@ mod tests {
     fn claude_code_output_skips_lines_that_are_not_json() {
         let ok = r#"{"type":"control_response","response":{"request_id":"u1","subtype":"success","response":{"rate_limits":{"seven_day":{"utilization":12.5,"resets_at":"2027-01-20T00:00:00Z"}}}}}"#;
         let output = format!("starting up\n\n{{\"type\":\"system\"}}\n{ok}\n{{\"half\":");
-        let u = from_claude_code_output(&output, "u1", 5.0, "Claude Code").unwrap();
+        let u = from_claude_code_output(&output, "u1", 5.0, Source::ClaudeCode).unwrap();
         assert_eq!(u.weekly, Some(12.5));
         assert_eq!(u.fetched_at, 5.0);
-        assert_eq!(u.source, "Claude Code");
-        assert!(from_claude_code_output(&output, "other", 5.0, "x").is_none());
+        assert_eq!(u.source, Source::ClaudeCode);
+        assert!(from_claude_code_output(&output, "other", 5.0, Source::StatusLine).is_none());
         let none = r#"{"type":"control_response","response":{"request_id":"u2","subtype":"success","response":{"rate_limits":null}}}"#;
         assert!(claude_code_output_said_no_limits(
             &format!("noise\n{none}"),

@@ -46,6 +46,7 @@ impl Usage {
 
 /// Which of a plan's two limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LimitKind {
     FiveHour,
     Week,
@@ -125,6 +126,7 @@ pub fn blocker(
 
 /// How a limit counts as full, in one of two modes (the thresholds are the caller's).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum FullMode {
     /// Full numbers read within `fresh_for` seconds, whose reset is ahead or unknown. Only
     /// these may act: a banner, an offer to switch, an alert.
@@ -161,6 +163,7 @@ pub fn full(
 
 /// The window that refused an account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RefusedOn {
     FiveHour,
     Week,
@@ -177,6 +180,7 @@ pub struct Refusal {
 
 /// The window that holds a profile back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HeldWindow {
     FiveHour,
     Week,
@@ -293,9 +297,23 @@ pub fn grey_after_seconds(poll_minutes: i64) -> f64 {
     (clamp_minutes(poll_minutes) * 60 * 3).max(30 * 60) as f64
 }
 
+/// Credits read at `read_at` are old at `now`: longer ago than the grey threshold for the
+/// profile's read interval. Credits with no read time are not judged (never old).
+pub fn credits_old(read_at: Option<Epoch>, poll_minutes: i64, now: Epoch) -> bool {
+    read_at.is_some_and(|at| now - at > grey_after_seconds(poll_minutes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credits_are_old_past_the_grey_threshold() {
+        assert!(!credits_old(None, 5, 10_000.0));
+        assert!(!credits_old(Some(10_000.0 - 1800.0), 5, 10_000.0));
+        assert!(credits_old(Some(10_000.0 - 1801.0), 5, 10_000.0));
+        assert!(!credits_old(Some(10_000.0 - 3000.0), 20, 10_000.0));
+    }
 
     #[test]
     fn full_rounds_half_up() {

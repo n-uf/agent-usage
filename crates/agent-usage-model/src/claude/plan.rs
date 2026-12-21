@@ -8,10 +8,12 @@
 
 use crate::json::{self, Obj};
 use crate::time::{parse_date, Epoch};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Whether the account has a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlanVerdict {
     /// Max or Pro on the account, or a paid organisation type.
     Paid,
@@ -34,7 +36,8 @@ impl PlanVerdict {
 
 /// The plan facts of a profile reply. Read defensively: a field may be missing, of another
 /// type, or new.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanFacts {
     /// `organization.organization_type` (`claude_max`, `claude_pro`, `claude_team`, ...).
     pub org_type: Option<String>,
