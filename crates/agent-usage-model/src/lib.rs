@@ -8,4 +8,6 @@
 pub mod decimal;
 pub mod json;
 pub mod model;
+pub mod plan;
 pub mod time;
+pub mod usage;
