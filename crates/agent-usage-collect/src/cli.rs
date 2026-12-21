@@ -12,7 +12,7 @@
 //! The run ends on the `get_usage` answer, on `claude`'s end, or after `timeout`. Then it is
 //! stopped step by step, each step `grace` after the last: its input closed (a stream-json
 //! `claude` ends at the end of its input), SIGTERM to its process group, SIGKILL to its group.
-//! `claude` is started with `posix_spawn` ([`crate::process::spawn`]): none of the host's other
+//! `claude` is started with `posix_spawn` (`process::spawn`): none of the host's other
 //! descriptors reach it and SIGTERM works whatever the host did to signals. A leader someone else
 //! reaped is never signalled (its pid may be a stranger's). A run asks "still wanted?" once it
 //! holds the gate ([`ask_if`]). At most one run at a time in this process (cl_audit's queue). The
