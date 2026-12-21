@@ -6,6 +6,7 @@
 //! comes in as input, data comes in as JSON values, and results go out as values.
 
 pub mod decimal;
+pub mod identity;
 pub mod json;
 pub mod model;
 pub mod plan;
