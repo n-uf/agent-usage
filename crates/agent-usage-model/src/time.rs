@@ -28,8 +28,11 @@ pub fn parse_date(v: Option<&Value>) -> Option<Epoch> {
     }
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM|+HHMM|-HHMM)`.
+/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH|-HH|+HH:MM|-HH:MM|+HHMM|-HHMM)`, with white space
+/// round it ignored. Where this differs from Foundation's `ISO8601DateFormatter`, see
+/// `docs/model.md`.
 pub fn parse_iso(s: &str) -> Option<Epoch> {
+    let s = s.trim();
     let b = s.as_bytes();
     let digits = |from: usize, n: usize| -> Option<i64> {
         let part = b.get(from..from + n)?;
@@ -80,6 +83,8 @@ pub fn parse_iso(s: &str) -> Option<Epoch> {
             let h = digits(i + 1, 2)?;
             let (m, used) = if b.get(i + 3) == Some(&b':') {
                 (digits(i + 4, 2)?, 6)
+            } else if i + 3 == b.len() {
+                (0, 3)
             } else {
                 (digits(i + 3, 2)?, 5)
             };
@@ -145,6 +150,11 @@ mod tests {
             Some(1_800_007_200.0)
         );
         assert_eq!(parse_iso("2027-01-15T12:00:00+0200"), Some(1_800_007_200.0));
+        // an hours-only offset, and white space round the text
+        assert_eq!(parse_iso("2027-01-15T12:00:00+02"), Some(1_800_007_200.0));
+        assert_eq!(parse_iso("2027-01-15T04:00:00-06"), Some(1_800_007_200.0));
+        assert_eq!(parse_iso("  2027-01-15T10:00:00Z\n"), Some(1_800_007_200.0));
+        assert_eq!(parse_iso("2027-01-15T12:00:00+2"), None);
         assert_eq!(parse_iso("2027-01-15"), None);
         assert_eq!(parse_iso("2027-02-30T10:00:00Z"), None);
         assert_eq!(parse_iso("2027-01-15T10:00:00"), None);

@@ -54,10 +54,7 @@ pub struct PlanFacts {
 /// Organisation types that are no plan: empty, `free...`, `none`. Every other type is a paid
 /// one (claude_max, claude_pro, claude_team, claude_enterprise and any a later Claude adds).
 pub fn is_free_type(t: Option<&str>) -> bool {
-    let t = t
-        .unwrap_or("")
-        .trim_matches(|c| c == ' ' || c == '\t')
-        .to_lowercase();
+    let t = json::trim_blanks(t.unwrap_or("")).to_lowercase();
     t.is_empty() || t.contains("free") || t == "none"
 }
 
@@ -119,7 +116,7 @@ pub struct PlanSize {
 }
 
 fn clean(s: &Option<String>) -> Option<&str> {
-    let t = s.as_deref()?.trim_matches(|c| c == ' ' || c == '\t');
+    let t = json::trim_blanks(s.as_deref()?);
     (!t.is_empty()).then_some(t)
 }
 

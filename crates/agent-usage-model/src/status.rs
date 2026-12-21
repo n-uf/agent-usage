@@ -93,7 +93,7 @@ enum Part {
 /// Which of the three a component's name is, or none (platform.claude.com, Claude for
 /// Government...). By the name's words, so a changed suffix or case still matches.
 fn part(name: &str) -> Option<Part> {
-    let n = name.trim_matches(|c| c == ' ' || c == '\t').to_lowercase();
+    let n = json::trim_blanks(name).to_lowercase();
     if n.starts_with("claude code") {
         return Some(Part::ClaudeCode);
     }
@@ -109,6 +109,15 @@ fn part(name: &str) -> Option<Part> {
         return Some(Part::Api);
     }
     None
+}
+
+/// `group: true`, or `group: 1` (what Swift's `as? Bool` makes of a JSON `1`).
+fn is_group(v: Option<&Value>) -> bool {
+    match v {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64() == Some(1.0),
+        _ => false,
+    }
 }
 
 fn component_level(s: Option<&str>) -> Level {
@@ -133,18 +142,30 @@ fn worst(levels: &[Level]) -> Level {
         .unwrap_or(Level::Unknown)
 }
 
-/// Text from outside, made safe to draw on one line: control characters and runs of spaces
-/// become one space, cut at `limit` characters; `None` when nothing is left.
+/// A control character, a line or paragraph separator, or an invisible format character
+/// (Unicode category Cf: zero-width space and joiners, direction marks and overrides, word
+/// joiner and invisible operators, the byte order mark): text from outside must not carry any
+/// of them onto a line that is drawn.
+fn is_unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{2028}'
+                | '\u{2029}'
+                | '\u{85}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{FEFF}'
+        )
+}
+
+/// Text from outside, made safe to draw on one line: control and invisible format characters
+/// and runs of spaces become one space, cut at `limit` characters; `None` when nothing is left.
 pub fn clean_line(s: &str, limit: usize) -> Option<String> {
     let one: String = s
         .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{85}') {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if is_unsafe_char(c) { ' ' } else { c })
         .collect();
     let words = one
         .split(' ')
@@ -159,6 +180,15 @@ pub fn clean_line(s: &str, limit: usize) -> Option<String> {
 }
 
 impl ClaudeStatus {
+    /// The summary feed's text as a status fetched at `now`: `None` when it is longer than
+    /// [`MAX_BYTES`] (a feed that size is not the page's), is not JSON, or is not a summary.
+    pub fn parse_text(feed: &str, now: Epoch) -> Option<ClaudeStatus> {
+        if feed.len() > MAX_BYTES {
+            return None;
+        }
+        ClaudeStatus::parse(&serde_json::from_str(feed).ok()?, now)
+    }
+
     /// The summary feed as a status fetched at `now`. `None` when it is not a summary at all (no
     /// `status` object). Anything inside that is missing or odd is `Unknown`, so a renamed
     /// component or a new field never makes a false outage.
@@ -178,7 +208,9 @@ impl ClaudeStatus {
         };
         let (mut code, mut ai, mut api) = (Vec::new(), Vec::new(), Vec::new());
         for c in json::objects(root.get("components")).unwrap_or_default() {
-            if c.get("group") == Some(&Value::Bool(true)) {
+            // a group row is skipped; Swift reads `1` as true here (an `NSNumber` bridged to
+            // `Bool`), so `1` is a group and `0` is not
+            if is_group(c.get("group")) {
                 continue;
             }
             let Some(name) = json::string(c.get("name")) else {
@@ -264,7 +296,7 @@ impl ClaudeStatus {
         format!("{}{tail}", worst.map_or("Claude", |w| w.1))
     }
 
-    /// "Claude reports a problem: <title>" (an outage for a major one): the reason a failed
+    /// "Claude reports a problem: `title`" (an outage for a major one): the reason a failed
     /// usage read gets; `None` when there is none.
     pub fn failure_reason(&self, now: Epoch) -> Option<String> {
         let words = if self.is_outage() {
@@ -397,5 +429,59 @@ mod tests {
             Some("Errors on Claude Code")
         );
         assert_eq!(clean_line("  \n ", 10), None);
+    }
+
+    #[test]
+    fn invisible_format_characters_are_spaces() {
+        let hostile = "A\u{200B}B\u{202E}C\u{2060}D\u{FEFF}E\u{200F}F\u{2064}G\u{202A}H";
+        assert_eq!(clean_line(hostile, 80).as_deref(), Some("A B C D E F G H"));
+        assert_eq!(clean_line("\u{200B}\u{FEFF}", 80), None);
+        // an ordinary non-ASCII letter is left alone
+        assert_eq!(clean_line("Dégradé", 80).as_deref(), Some("Dégradé"));
+    }
+
+    fn feed(group: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "status": {"indicator": "major", "description": "x"},
+            "components": [
+                {"name": "Claude Code", "status": "major_outage", "group": group},
+                {"name": "claude.ai", "status": "operational"},
+            ],
+        })
+    }
+
+    #[test]
+    fn group_one_is_a_group_like_swift() {
+        let now = 1_800_000_000.0;
+        let level = |g| ClaudeStatus::parse(&feed(g), now).unwrap().claude_code;
+        assert_eq!(level(serde_json::json!(true)), Level::Unknown);
+        assert_eq!(level(serde_json::json!(1)), Level::Unknown);
+        assert_eq!(level(serde_json::json!(false)), Level::MajorOutage);
+        assert_eq!(level(serde_json::json!(0)), Level::MajorOutage);
+        assert_eq!(level(serde_json::json!(2)), Level::MajorOutage);
+        assert_eq!(level(serde_json::json!("true")), Level::MajorOutage);
+    }
+
+    #[test]
+    fn a_feed_over_the_limit_is_not_read() {
+        let ok = r#"{"status":{"indicator":"none"}}"#;
+        assert!(ClaudeStatus::parse_text(ok, 0.0).is_some());
+        let pad = " ".repeat(MAX_BYTES);
+        assert!(ClaudeStatus::parse_text(&format!("{ok}{pad}"), 0.0).is_none());
+        assert!(ClaudeStatus::parse_text("not json", 0.0).is_none());
+    }
+
+    #[test]
+    fn blanks_round_a_component_name_include_no_break_spaces() {
+        let now = 0.0;
+        let s = ClaudeStatus::parse(
+            &serde_json::json!({
+                "status": {"indicator": "none"},
+                "components": [{"name": "\u{a0}Claude Code\u{a0}", "status": "degraded_performance"}],
+            }),
+            now,
+        )
+        .unwrap();
+        assert_eq!(s.claude_code, Level::Degraded);
     }
 }
