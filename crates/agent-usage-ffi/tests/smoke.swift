@@ -22,6 +22,12 @@ guard view.contains("\"stateKind\":\"idle\""), view.contains("\"inFlight\":true"
 guard view.contains("\"kept\":null"), view.contains("\"loginEmail\":null"), view.contains("\"lastLoginRead\":null"),
       view.contains("\"loginRejected\":false"), view.contains("\"rewriteDue\":false") else { fail("reader view's sign-in members: \(view)") }
 au_reader_free(reader)
+var timedError: UnsafeMutablePointer<CChar>? = nil
+guard let timed = au_reader_new("{\"firstFetch\": 1800000000, \"timing\": {\"signInRetry\": 5}}", &timedError), timedError == nil else { fail("au_reader_new with a timing") }
+guard let tv = au_reader_view(timed, 1800000000) else { fail("au_reader_view NULL") }
+let timedView = String(cString: tv); au_free(tv)
+guard timedView.contains("\"signInRetry\":5.0"), timedView.contains("\"keptSignInRetry\":600.0") else { fail("reader view's timing: \(timedView)") }
+au_reader_free(timed)
 
 // ---- the reference transport: the host's own URLSession ---------------------------------------
 //

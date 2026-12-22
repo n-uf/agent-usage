@@ -255,6 +255,7 @@ fn the_view_says_what_a_host_shows_of_the_reader() {
         "loginRejected",
         "lastLoginRead",
         "rewriteDue",
+        "timing",
     ] {
         assert!(view.get(key).is_some(), "{key} is missing: {view}");
     }
@@ -408,6 +409,105 @@ fn a_token_never_enters_the_reader_so_the_view_cannot_show_one() {
     for text in [&v, &snap] {
         assert!(!text.contains("sk-sample-secret") && !text.contains("\"token\":"));
     }
+}
+
+// -- the reader's intervals -------------------------------------------------------------------
+
+fn timing_of_new(config: Value) -> Result<Value, Error> {
+    let mut config = config;
+    config["firstFetch"] = json!(NOW);
+    let made = host::eval("reader.new", &config)?;
+    Ok(view_at(&made["reader"], NOW)["timing"].clone())
+}
+
+#[test]
+fn a_reader_shows_the_intervals_it_has_and_takes_them_in_its_config() {
+    // the defaults: what the library has today, all of them in the view
+    let defaults = timing_of_new(json!({})).unwrap();
+    assert_eq!(
+        defaults,
+        json!({"poll": 300.0, "signInRetry": 60.0, "keptSignInRetry": 600.0, "expiresSoon": 60.0,
+               "resetRereadFloor": 60.0, "backoffFloor": 120.0, "backoffCap": 600.0,
+               "busyWaitCap": 600.0, "lookupRetry": 60.0, "lookupCap": 1800.0,
+               "noPlanRecheck": 3600.0, "noPlanRetry": 300.0, "planCheckFloor": 600.0,
+               "newSignInWindow": 300.0, "newSignInRetries": 4, "newSignInStep": 15.0,
+               "renewSpacing": 1800.0, "endpointSource": "endpoint"})
+    );
+    // `timing` absent, null and empty are the same as the defaults
+    for config in [json!({"timing": null}), json!({"timing": {}})] {
+        assert_eq!(timing_of_new(config).unwrap(), defaults);
+    }
+
+    // the shorthands, as before
+    let t = timing_of_new(json!({"pollSeconds": 120, "endpointSource": "my endpoint"})).unwrap();
+    assert_eq!(t["poll"], 120.0);
+    assert_eq!(t["endpointSource"], "my endpoint");
+
+    // any member, the rest as they were
+    let t = timing_of_new(json!({"timing": {"signInRetry": 5, "newSignInRetries": 2,
+                                            "renewSpacing": 90.5, "lookupCap": null}}))
+    .unwrap();
+    let mut want = defaults.clone();
+    want["signInRetry"] = json!(5.0);
+    want["newSignInRetries"] = json!(2);
+    want["renewSpacing"] = json!(90.5);
+    assert_eq!(t, want);
+
+    // timing without `poll` or `endpointSource` leaves the shorthands in force
+    let t = timing_of_new(json!({"pollSeconds": 45, "endpointSource": "x",
+                                 "timing": {"backoffCap": 1000}}))
+    .unwrap();
+    assert_eq!(
+        (t["poll"].clone(), t["endpointSource"].clone()),
+        (json!(45.0), json!("x"))
+    );
+    assert_eq!(t["backoffCap"], 1000.0);
+
+    // both given: the member of `timing` wins
+    let t = timing_of_new(json!({"pollSeconds": 45, "endpointSource": "short",
+                                 "timing": {"poll": 90, "endpointSource": "long"}}))
+    .unwrap();
+    assert_eq!(
+        (t["poll"].clone(), t["endpointSource"].clone()),
+        (json!(90.0), json!("long"))
+    );
+    // (and a null in `timing` does not override the shorthand)
+    let t = timing_of_new(json!({"pollSeconds": 45, "timing": {"poll": null}})).unwrap();
+    assert_eq!(t["poll"], 45.0);
+
+    // the intervals are the reader's: they drive it
+    let r = host::eval(
+        "reader.new",
+        &json!({"firstFetch": NOW, "timing": {"signInRetry": 5, "keptSignInRetry": 7}}),
+    )
+    .unwrap();
+    let m = ReaderHandle::restore(&r["reader"]).unwrap();
+    assert_eq!(m.machine().timing().sign_in_retry, 5.0);
+    assert_eq!(m.machine().timing().kept_sign_in_retry, 7.0);
+}
+
+#[test]
+fn a_timing_that_is_not_one_is_refused_by_name() {
+    let refused = |timing: Value| match timing_of_new(json!({"timing": timing})) {
+        Err(Error::BadInput(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    let why = refused(json!({"signInRetyr": 5}));
+    assert!(
+        why.contains("unknown field \"signInRetyr\"") && why.contains("signInRetry"),
+        "{why}"
+    );
+    assert!(refused(json!({"poll": "300"})).contains("\"poll\""));
+    assert!(refused(json!({"poll": -1})).contains("0 or more"));
+    assert!(refused(json!({"endpointSource": 3})).contains("a text"));
+    assert!(refused(json!({"newSignInRetries": 1.5})).contains("whole number"));
+    assert!(refused(json!({"newSignInRetries": -1})).contains("whole number"));
+    assert!(refused(json!({"newSignInRetries": 4_294_967_296_u64})).contains("whole number"));
+    assert!(refused(json!({"renewSpacing": true})).contains("\"renewSpacing\""));
+    assert!(refused(json!([1])).contains("object"));
+    assert!(refused(json!("fast")).contains("object"));
+    // a timing that is refused makes no reader, and firstFetch is still asked for
+    assert!(host::eval("reader.new", &json!({"timing": {}})).is_err());
 }
 
 // -- the renew rules ----------------------------------------------------------------------------

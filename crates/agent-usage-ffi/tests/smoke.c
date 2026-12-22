@@ -110,6 +110,22 @@ int main(void) {
     CHECK(none == NULL && err && strstr(err, "\"kind\":\"badInput\"") != NULL,
           "a config without firstFetch gives no reader and an error");
     au_free(err);
+    err = NULL;
+    /* the reader's intervals: given in the config, and read back from the view */
+    AuReader *timed = au_reader_new(
+        "{\"firstFetch\": 1800000000, \"pollSeconds\": 120, \"timing\": {\"signInRetry\": 5}}", &err);
+    CHECK(timed != NULL && err == NULL, "au_reader_new with a timing");
+    r = au_reader_view(timed, 1800000000.0);
+    CHECK(r && strstr(r, "\"signInRetry\":5.0") != NULL && strstr(r, "\"poll\":120.0") != NULL &&
+              strstr(r, "\"keptSignInRetry\":600.0") != NULL,
+          "the view's timing is the given intervals over the defaults");
+    au_free(r);
+    au_reader_free(timed);
+    AuReader *typo = au_reader_new("{\"firstFetch\": 1800000000, \"timing\": {\"signInRetyr\": 5}}", &err);
+    CHECK(typo == NULL && err && strstr(err, "\"kind\":\"badInput\"") != NULL &&
+              strstr(err, "signInRetyr") != NULL,
+          "an unknown interval is refused by name");
+    au_free(err);
     au_reader_free(NULL);
 
     r = au_eval("no.such.op", NULL);

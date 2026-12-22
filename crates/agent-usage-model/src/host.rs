@@ -146,8 +146,12 @@ impl ReaderHandle {
 ///   "onOtherAccount": false, "watchesSignIn": false, "resetReadAt": 1800007202,
 ///   "loginEmail": "ann@example.com",
 ///   "kept": {"kind": "token", "key": "74036f34", "expiresAt": 1800028800, "plan": "max"},
-///   "loginRejected": false, "lastLoginRead": 1800000000, "rewriteDue": false }
+///   "loginRejected": false, "lastLoginRead": 1800000000, "rewriteDue": false,
+///   "timing": {"poll": 300, "signInRetry": 60, ..., "endpointSource": "endpoint"} }
 /// ```
+///
+/// `timing` is the reader's intervals in effect, in seconds: the library's defaults unless
+/// `reader.new` was given others, so a host can read the defaults from a reader.
 ///
 /// The last five say what the reader knows of the sign-in it keeps, never the token: the address
 /// the account lookup gave for it (`loginEmail`), the sign-in as last read (`kept`: `kind` is
@@ -192,7 +196,15 @@ pub fn view_of(m: &ReaderMachine, now: Epoch) -> Value {
         "loginRejected": m.login_rejected(),
         "lastLoginRead": json::epoch(Some(m.last_login_read())),
         "rewriteDue": m.rewrite_due(),
+        "timing": timing_json(m.timing()),
     })
+}
+
+/// The reader's intervals as `reader.new`'s `timing` takes them (seconds; `newSignInRetries` a
+/// count; `endpointSource` a word).
+fn timing_json(t: &Timing) -> Value {
+    // (plain numbers and a word: it always serialises)
+    serde_json::to_value(t).unwrap_or(Value::Null)
 }
 
 /// A sign-in as read, without its token: `{"kind", "key", "expiresAt", "plan"}`, or `null` for
@@ -271,16 +283,68 @@ pub fn usage_from_json(v: &Value) -> Result<Usage, Error> {
     serde_json::from_value(v.clone()).map_err(|why| bad(format!("not a reading: {why}")))
 }
 
-/// `reader.new`: `firstFetch` (when the first read is due, seconds since 1970; required),
-/// `pollSeconds` (300), `linked` (`{account, organization, email}` of the account the profile
-/// is linked to), `endpointSource` (the word readings from the endpoint carry; "endpoint").
-fn reader_new(i: &Obj) -> Result<Value, Error> {
-    let first = num(i.get("firstFetch"))
-        .ok_or_else(|| bad("\"firstFetch\" (seconds since 1970) is required"))?;
-    let timing = Timing::new(
+/// The reader's intervals of a `reader.new` config: the library's values, with `pollSeconds` and
+/// `endpointSource` as shorthands for the two a host sets most, and the optional `timing` object
+/// (members named as in the view's `timing`, each optional, `null` the same as absent) for any
+/// of them. A member of `timing` wins over its shorthand when both are given. An unknown member
+/// of `timing`, a value of the wrong kind and a negative interval are refused by name.
+fn timing_of(i: &Obj) -> Result<Timing, Error> {
+    let base = Timing::new(
         num(i.get("pollSeconds")).unwrap_or(300.0),
         json::string(i.get("endpointSource")).map_or(Source::Endpoint, Source::from_word),
     );
+    let given = match i.get("timing") {
+        None | Some(Value::Null) => return Ok(base),
+        Some(Value::Object(o)) => o,
+        Some(_) => return Err(bad("not a timing: \"timing\" must be an object")),
+    };
+    // the members are the ones the library's own timing has (so the two cannot drift apart)
+    let mut all = match serde_json::to_value(&base) {
+        Ok(Value::Object(o)) => o,
+        _ => return Err(bad("the library's timing is not an object")),
+    };
+    for (name, value) in given {
+        let Some(current) = all.get(name) else {
+            let expected: Vec<&str> = all.keys().map(String::as_str).collect();
+            return Err(bad(format!(
+                "not a timing: unknown field \"{name}\", expected one of {}",
+                expected.join(", ")
+            )));
+        };
+        let ok = match (current, value) {
+            (_, Value::Null) => continue,
+            (Value::String(_), Value::String(_)) => true,
+            (Value::Number(c), Value::Number(n)) if c.is_u64() => {
+                n.as_u64().is_some_and(|n| n <= u32::MAX as u64)
+            }
+            (Value::Number(_), Value::Number(n)) => {
+                n.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
+            }
+            _ => false,
+        };
+        if !ok {
+            return Err(bad(format!(
+                "not a timing: \"{name}\" must be {}",
+                match current {
+                    Value::String(_) => "a text",
+                    Value::Number(c) if c.is_u64() => "a whole number (0 or more)",
+                    _ => "a number of seconds (0 or more)",
+                }
+            )));
+        }
+        all.insert(name.clone(), value.clone());
+    }
+    serde_json::from_value(Value::Object(all)).map_err(|why| bad(format!("not a timing: {why}")))
+}
+
+/// `reader.new`: `firstFetch` (when the first read is due, seconds since 1970; required),
+/// `pollSeconds` (300), `linked` (`{account, organization, email}` of the account the profile
+/// is linked to), `endpointSource` (the word readings from the endpoint carry; "endpoint") and
+/// `timing` (the reader's intervals, see [`timing_of`]; each as the library has it by default).
+fn reader_new(i: &Obj) -> Result<Value, Error> {
+    let first = num(i.get("firstFetch"))
+        .ok_or_else(|| bad("\"firstFetch\" (seconds since 1970) is required"))?;
+    let timing = timing_of(i)?;
     let handle = ReaderHandle::new(ReaderMachine::new(
         timing,
         ops::seat_of(i.get("linked")),

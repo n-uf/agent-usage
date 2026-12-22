@@ -45,7 +45,13 @@ for the cases and for tests; a program should not use it.
 Host operations: the contract's 21 shared ones (all but `reader.script`) plus
 
 - `reader.new {firstFetch, pollSeconds?=300, linked?={account, organization, email},
-  endpointSource?="endpoint"}` answers `{reader, state}`; `reader` is a snapshot.
+  endpointSource?="endpoint", timing?}` answers `{reader, state}`; `reader` is a snapshot.
+  `timing` is an object with any of the reader's intervals, named as in the view's `timing`
+  (below); each is optional (`null` is the same as absent) and has the library's value when not
+  given. An unknown member, a value of the wrong kind and a negative interval are refused by
+  name (`not a timing: unknown field "..."`). `pollSeconds` and `endpointSource` stay as
+  shorthands for `timing.poll` and `timing.endpointSource`; **when both are given the member of
+  `timing` wins**.
 - `reader.handle {reader, event}` answers `{reader, actions, state, failing, inFlight}`.
   `reader` is the next snapshot; keep it as text between calls.
 - `reader.view {reader, now}` answers the view below.
@@ -108,7 +114,13 @@ member that has nothing.
   "resetReadAt": 1800007202,
   "loginEmail": "ann@example.com",
   "kept": { "kind": "token", "key": "74036f34", "expiresAt": 1800028800, "plan": "max" },
-  "loginRejected": false, "lastLoginRead": 1800000000, "rewriteDue": false }
+  "loginRejected": false, "lastLoginRead": 1800000000, "rewriteDue": false,
+  "timing": { "poll": 300.0, "signInRetry": 60.0, "keptSignInRetry": 600.0, "expiresSoon": 60.0,
+              "resetRereadFloor": 60.0, "backoffFloor": 120.0, "backoffCap": 600.0,
+              "busyWaitCap": 600.0, "lookupRetry": 60.0, "lookupCap": 1800.0,
+              "noPlanRecheck": 3600.0, "noPlanRetry": 300.0, "planCheckFloor": 600.0,
+              "newSignInWindow": 300.0, "newSignInRetries": 4, "newSignInStep": 15.0,
+              "renewSpacing": 1800.0, "endpointSource": "endpoint" } }
 ```
 
 - `state`: the state's word as the Swift raw value (a failure's reason is escaped in it);
@@ -135,6 +147,10 @@ member that has nothing.
   - `loginRejected`: the endpoint refused the kept sign-in at the last read.
   - `lastLoginRead`: when the sign-in was last read (`null`: never).
   - `rewriteDue`: the next save writes the record even when nothing changed.
+- `timing`: the reader's intervals in effect, in seconds (`newSignInRetries` is a count and
+  `endpointSource` a word): the library's defaults unless `reader.new` was given others, so a
+  host reads the defaults from a reader instead of repeating them. What each one means is on
+  `claude::reader::Timing`.
 - A sign-in's `key` is the host's own short identifier for a token. The library derives it as
   the first 8 hex characters of the token's SHA-256 unless the host gives one with
   `au_credential_provide`. No token enters the reader (an event with a `token` member is

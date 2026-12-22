@@ -243,7 +243,9 @@ unsafe fn reader_made(
 
 /// Makes a reader. `config_json` is `reader.new`'s input: `{"firstFetch": <seconds since 1970,
 /// required>, "pollSeconds": 300, "linked": {"account", "organization", "email"},
-/// "endpointSource": "endpoint"}`.
+/// "endpointSource": "endpoint", "timing": {...}}`; `timing` is optional and holds any of the
+/// reader's intervals (the names of `au_reader_view`'s `timing`), `timing` winning over
+/// `pollSeconds` and `endpointSource` when both give one.
 ///
 /// Returns the handle, to be released with [`au_reader_free`]; or `NULL` when `config_json`
 /// is not usable, with the error object in `*error_json` (release it with [`au_free`]; pass
