@@ -17,7 +17,8 @@ http = ["dep:ureq"]
 
 [dependencies]
 agent-usage-model = { path = "../agent-usage-model" }
-serde_json = "1"
+# float_roundtrip: a time such as 1800000000.123456 must read back as the same f64
+serde_json = { version = "1", features = ["float_roundtrip"] }
 libc = "0.2"
 ureq = { version = "2", optional = true, default-features = false, features = ["tls"] }
 

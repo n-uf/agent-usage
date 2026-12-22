@@ -322,6 +322,63 @@ fn an_amount_that_cannot_be_one_is_unknown_and_never_refuses_the_event() {
         .is_none());
 }
 
+// -- times survive JSON ------------------------------------------------------------------------
+
+#[test]
+fn a_time_with_microseconds_survives_json_exactly() {
+    // the dependency's `float_roundtrip` is what makes `1800000000.123456` read back as the f64
+    // it was written from (without it a reading can come back one step off)
+    let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut trips = 0;
+    for i in 0..40_000 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        // up to 4e8 seconds past 1.8e9, with six decimal places
+        let t = 1_800_000_000.0 + (x % 400_000_000_000_000) as f64 / 1e6;
+        let text = serde_json::to_string(&json!({"t": t})).unwrap();
+        let back: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back["t"].as_f64().unwrap().to_bits(), t.to_bits(), "{text}");
+        // and through a reading, a snapshot and a view, over and over
+        if i % 40 == 0 {
+            let mut reading = reading_with_credits(Value::Null);
+            reading["fetchedAt"] = json!(t);
+            reading["fiveHourResets"] = json!(t + 0.000001);
+            let mut v = reading.clone();
+            for _ in 0..5 {
+                let usage = host::usage_from_json(&v).unwrap();
+                let text = serde_json::to_string(&host::usage_to_json(&usage)).unwrap();
+                v = serde_json::from_str(&text).unwrap();
+                trips += 1;
+            }
+            assert_eq!(
+                v["fetchedAt"].as_f64().unwrap().to_bits(),
+                t.to_bits(),
+                "{t}"
+            );
+            assert_eq!(
+                v["fiveHourResets"].as_f64().unwrap().to_bits(),
+                (t + 0.000001).to_bits()
+            );
+        }
+    }
+    assert!(trips > 0);
+    // the reader's snapshot, many round trips
+    let mut r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let ev = json!({"event": "tick", "now": 1_800_000_000.123_456, "statusLine": null,
+                    "folderThere": true});
+    r = step(&r, ev)["reader"].clone();
+    let first = r.to_string();
+    for _ in 0..50 {
+        let text = r.to_string();
+        let h = ReaderHandle::restore(&serde_json::from_str(&text).unwrap()).unwrap();
+        r = h.snapshot();
+    }
+    assert_eq!(r.to_string(), first);
+    let view = view_at(&r, 1_800_000_000.123_456);
+    assert_eq!(view["lastLoginRead"], Value::Null);
+}
+
 // -- the view -----------------------------------------------------------------------------------
 
 #[test]
