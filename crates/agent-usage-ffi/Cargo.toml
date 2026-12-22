@@ -11,8 +11,10 @@ authors.workspace = true
 
 [lib]
 name = "agent_usage"
-# staticlib for the hosts; rlib so the crate's own tests can call the functions.
-crate-type = ["staticlib", "rlib"]
+# Only the static library the hosts link. No "rlib" beside it: that keeps the release profile's
+# LTO from stripping what is unused and makes the .a much larger. The crate's own tests do not
+# need it (cargo builds the test harness from the sources); nothing uses the crate from Rust.
+crate-type = ["staticlib"]
 
 [features]
 default = []
