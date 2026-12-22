@@ -12,6 +12,7 @@ source on crates.io and in `cargo vendor` output.
 | `serde_json` (with `itoa`, `memchr`, `zmij`) | MIT OR Apache-2.0; `memchr`: Unlicense OR MIT |
 | `proc-macro2`, `quote`, `syn`, `unicode-ident` (build-time only, for `serde_derive`: not in the library) | MIT OR Apache-2.0; `unicode-ident`: (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `libc` | MIT OR Apache-2.0 |
+| `unicode-segmentation` (1.12.0, in the model crate: text is cut at grapheme clusters) | MIT OR Apache-2.0 |
 
 ## Only with the `http` feature
 

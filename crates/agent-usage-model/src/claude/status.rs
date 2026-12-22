@@ -9,6 +9,7 @@
 use crate::json;
 use crate::time::{parse_iso, Epoch, DISTANT_PAST};
 use serde_json::Value;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// How well a part works. Ordered by how bad; `Unknown` means "not known".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,7 +186,9 @@ fn is_unsafe_char(c: char) -> bool {
 }
 
 /// Text from outside, made safe to draw on one line: control and invisible format characters
-/// and runs of spaces become one space, cut at `limit` characters; `None` when nothing is left.
+/// and runs of spaces become one space, cut at `limit` characters (grapheme clusters, as Swift's
+/// `Character`: an emoji with its modifiers, or a letter with its combining marks, is one and
+/// is never cut in half); `None` when nothing is left.
 pub fn clean_line(s: &str, limit: usize) -> Option<String> {
     let one: String = s
         .chars()
@@ -199,7 +202,7 @@ pub fn clean_line(s: &str, limit: usize) -> Option<String> {
     if words.is_empty() {
         None
     } else {
-        Some(words.chars().take(limit).collect())
+        Some(words.graphemes(true).take(limit).collect())
     }
 }
 
@@ -488,6 +491,43 @@ mod tests {
         (0xE0001, 0xE0001),
         (0xE0020, 0xE007F),
     ];
+
+    #[test]
+    fn the_cut_is_in_characters_as_swift_counts_them() {
+        // a family emoji is 7 scalars and one Character; an e with an accent as two scalars
+        // is one; a flag is two scalars and one
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        // (the joiners are Cf and are spaces: the sequence cannot arrive whole in a line, so
+        // the joined emoji is tested through the cut alone, on text with no joiner)
+        let flags = "\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}\u{1F1E9}\u{1F1EA}";
+        assert_eq!(flags.chars().count(), 6);
+        assert_eq!(
+            clean_line(flags, 2).as_deref(),
+            Some("\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}")
+        );
+        let accents = "e\u{301}e\u{301}e\u{301}e\u{301}";
+        assert_eq!(accents.chars().count(), 8);
+        assert_eq!(
+            clean_line(accents, 3).as_deref(),
+            Some("e\u{301}e\u{301}e\u{301}")
+        );
+        // a skin tone modifier stays with its emoji
+        let thumbs = "\u{1F44D}\u{1F3FD}\u{1F44D}\u{1F3FD}";
+        assert_eq!(clean_line(thumbs, 1).as_deref(), Some("\u{1F44D}\u{1F3FD}"));
+        // plain text is cut as before, spaces counting as one each
+        assert_eq!(clean_line("abc def", 5).as_deref(), Some("abc d"));
+        assert_eq!(clean_line("abc", 0), Some(String::new()));
+        assert_eq!(clean_line("abc", 10).as_deref(), Some("abc"));
+        // the joiner is a format character: the family comes through as three emoji
+        assert_eq!(
+            clean_line(family, 80).as_deref(),
+            Some("\u{1F468} \u{1F469} \u{1F467}")
+        );
+        // 120 Characters of 2 scalars each are kept whole
+        let long = "e\u{301}".repeat(130);
+        let cut = clean_line(&long, 120).unwrap();
+        assert_eq!(cut.chars().count(), 240);
+    }
 
     #[test]
     fn the_format_table_is_the_unicode_category_cf() {
