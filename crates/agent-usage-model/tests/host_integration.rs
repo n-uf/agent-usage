@@ -212,6 +212,116 @@ fn a_field_an_event_does_not_have_is_refused_by_name() {
     }
 }
 
+// -- money never refuses an event ---------------------------------------------------------------
+
+/// A reading as an event carries it, with `credits` as given.
+fn reading_with_credits(credits: Value) -> Value {
+    json!({"fiveHour": 10.0, "fiveHourResets": null, "weekly": 5.0, "weeklyResets": null,
+           "fetchedAt": NOW, "source": "endpoint", "scoped": [], "credits": credits,
+           "noFiveHour": false})
+}
+
+fn credits(used: Value, cap: Value) -> Value {
+    json!({"enabled": true, "used": used, "cap": cap, "currency": "USD", "out": false,
+           "spentAt": null})
+}
+
+#[test]
+fn an_amount_that_cannot_be_one_is_unknown_and_never_refuses_the_event() {
+    let big = "170141183460469231731687303715884105728"; // 2^127, one past an i128
+    let cases: Vec<(Value, Option<&str>)> = vec![
+        // usable: kept exactly
+        (json!("4.20"), Some("4.20")),
+        (json!("-0.5"), Some("-0.5")),
+        (json!(7), Some("7")),
+        (json!(-7), Some("-7")),
+        (
+            json!("170141183460469231731687303715884105727"),
+            Some("170141183460469231731687303715884105727"),
+        ),
+        // not usable: unknown
+        (json!(big), None),
+        (json!(format!("-{big}")), None),
+        (json!("1.7e38"), None),
+        (json!("1e3"), None),
+        (json!("1E+3"), None),
+        (json!("4.2e1"), None),
+        (json!("garbage"), None),
+        (json!(""), None),
+        (json!("-"), None),
+        (json!("."), None),
+        (json!("1,5"), None),
+        (json!(" 4.20"), None),
+        (json!("+4.20"), None),
+        (json!("0.0000000000000000000000000000001"), None), // 31 places
+        (json!(1.7e38), None),
+        (json!(1e300), None),
+        (json!(6.4), None),
+        (json!(true), None),
+        (json!([1, 2]), None),
+        (json!({"a": 1}), None),
+        (Value::Null, None),
+    ];
+    for (amount, want) in cases {
+        let reading = reading_with_credits(credits(amount.clone(), amount.clone()));
+        // the reading itself
+        let usage = host::usage_from_json(&reading)
+            .unwrap_or_else(|e| panic!("{amount}: the reading was refused: {e:?}"));
+        let c = usage.credits.expect("the credits stay");
+        assert_eq!(c.used.map(|d| d.to_string()).as_deref(), want, "{amount}");
+        assert_eq!(c.cap.map(|d| d.to_string()).as_deref(), want, "{amount}");
+        assert_eq!(
+            c.currency.as_deref(),
+            Some("USD"),
+            "{amount}: the rest of it stays"
+        );
+        assert!(c.enabled);
+
+        // the events that carry one
+        let answer = json!({"event": "usageAnswer", "usage": reading, "key": "k1", "asked": NOW,
+                            "generation": 0, "now": NOW + 1.0});
+        host::event_from_json(&answer).unwrap_or_else(|e| panic!("{amount}: {e:?}"));
+        let adopt = json!({"event": "adopt", "usage": reading, "loginEmail": null, "owner": null,
+                           "plan": null, "renewNote": null});
+        host::event_from_json(&adopt).unwrap_or_else(|e| panic!("{amount}: {e:?}"));
+        // and the reader takes them
+        let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+        assert!(host::eval("reader.handle", &json!({"reader": r, "event": adopt})).is_ok());
+    }
+    // one amount unusable and the other not: each on its own
+    let usage =
+        host::usage_from_json(&reading_with_credits(credits(json!(big), json!("50")))).unwrap();
+    let c = usage.credits.unwrap();
+    assert!(c.used.is_none());
+    assert_eq!(c.cap.unwrap().to_string(), "50");
+    // a member that is missing is unknown, as before
+    let mut c = credits(json!("1"), json!("2"));
+    c.as_object_mut().unwrap().remove("used");
+    let usage = host::usage_from_json(&reading_with_credits(c)).unwrap();
+    assert!(usage.credits.unwrap().used.is_none());
+    // what is not money is still refused: a member of the credits it has no name for
+    let mut c = credits(json!("1"), json!("2"));
+    c["extra"] = json!(1);
+    assert!(host::usage_from_json(&reading_with_credits(c)).is_err());
+    // a reader snapshot with such an amount restores too
+    let snapshot = {
+        let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+        let mut s = r.clone();
+        s["usage"] = reading_with_credits(credits(json!(big), json!("1e3")));
+        s
+    };
+    let restored = ReaderHandle::restore(&snapshot).expect("a snapshot with an unusable amount");
+    assert!(restored
+        .machine()
+        .usage()
+        .unwrap()
+        .credits
+        .as_ref()
+        .unwrap()
+        .used
+        .is_none());
+}
+
 // -- the view -----------------------------------------------------------------------------------
 
 #[test]

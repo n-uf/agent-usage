@@ -239,6 +239,67 @@ impl<'de> serde::Deserialize<'de> for Decimal {
     }
 }
 
+/// An amount as an event, a snapshot or a status file carries it, **never refusing the whole**:
+/// `null`, a missing member and anything that is not an amount this crate can hold are `None`
+/// (the amount is simply unknown). Used for the amounts of a credit (`#[serde(default,
+/// deserialize_with = "crate::decimal::lenient")]`). What is an amount: exact text
+/// (`"4.20"`, `"-0.5"`, up to 30 places and what fits an `i128`) or a JSON integer. Not an
+/// amount, so unknown: text with an exponent (`"1e3"`) or garbage, a number with a fraction
+/// (it would have been through a float), an amount too large for an `i128`, a boolean, a list
+/// or an object.
+pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Decimal>, D::Error> {
+    use serde::de::{Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Option<Decimal>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an amount, or anything (an amount that cannot be one is unknown)")
+        }
+        fn visit_str<E: Error>(self, s: &str) -> Result<Self::Value, E> {
+            Ok(Decimal::parse(s))
+        }
+        fn visit_i64<E: Error>(self, i: i64) -> Result<Self::Value, E> {
+            Ok(Some(Decimal {
+                mantissa: i128::from(i),
+                scale: 0,
+            }))
+        }
+        fn visit_u64<E: Error>(self, i: u64) -> Result<Self::Value, E> {
+            Ok(Some(Decimal {
+                mantissa: i128::from(i),
+                scale: 0,
+            }))
+        }
+        fn visit_i128<E: Error>(self, i: i128) -> Result<Self::Value, E> {
+            Ok(Some(Decimal {
+                mantissa: i,
+                scale: 0,
+            }))
+        }
+        fn visit_f64<E: Error>(self, _: f64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_bool<E: Error>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_none<E: Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+    }
+    d.deserialize_any(V)
+}
+
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sign = if self.mantissa < 0 { "-" } else { "" };

@@ -198,7 +198,12 @@ pub struct ScopedLimit {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Credits {
     pub enabled: bool,
+    /// In JSON, exact text. An amount that is not one this crate can hold (too large, with an
+    /// exponent, garbage) reads as unknown, `None`, and never refuses the event around it.
+    #[serde(default, deserialize_with = "crate::decimal::lenient")]
     pub used: Option<Decimal>,
+    /// As `used`.
+    #[serde(default, deserialize_with = "crate::decimal::lenient")]
     pub cap: Option<Decimal>,
     pub currency: Option<String>,
     /// Out of credits, or the monthly cap reached.
