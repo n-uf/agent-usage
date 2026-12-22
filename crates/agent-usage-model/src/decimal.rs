@@ -239,10 +239,11 @@ impl<'de> serde::Deserialize<'de> for Decimal {
     }
 }
 
-/// An amount as an event, a snapshot or a status file carries it, **never refusing the whole**:
-/// `null`, a missing member and anything that is not an amount this crate can hold are `None`
-/// (the amount is simply unknown). Used for the amounts of a credit (`#[serde(default,
-/// deserialize_with = "crate::decimal::lenient")]`). What is an amount: exact text
+/// An amount as an event or a snapshot carries it, **never refusing the whole**: `null`, a
+/// missing member and anything that is not an amount this crate can hold are `None` (the amount
+/// is simply unknown). Used for the amounts of a credit (`#[serde(default, deserialize_with =
+/// "crate::decimal::lenient")]`); a status file's amounts do not come through here
+/// (`record::decode_credits` reads them, strictly). What is an amount: exact text
 /// (`"4.20"`, `"-0.5"`, up to 30 places and what fits an `i128`) or a JSON integer. Not an
 /// amount, so unknown: text with an exponent (`"1e3"`) or garbage, a number with a fraction
 /// (it would have been through a float), an amount too large for an `i128`, a boolean, a list

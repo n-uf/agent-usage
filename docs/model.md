@@ -192,9 +192,15 @@ they are stay.
 - A time is a number; an unbounded one (a reader that has never looked) is `"distantPast"` /
   `"distantFuture"` in a snapshot only.
 - An amount is an exact decimal as text (`"6.40"`) in readings and snapshots. (The contract
-  surface keeps its numbers.) An amount an event, a snapshot or a status file carries that is
-  not one (text with an exponent, garbage, too large, a fractional number, a boolean) is unknown
-  (`null`) and does not refuse what it is in.
+  surface keeps its numbers.) An amount an event or a snapshot carries that is not one (text
+  with an exponent, garbage, too large, a fractional number, a boolean) is unknown (`null`) and
+  does not refuse what it is in.
+- A status file is read strictly: `record.decode` takes `credits.used` and `credits.cap` as
+  JSON numbers. A number reads as the amount, a fraction or an exponent form included (those go
+  through an `f64`: `Decimal::from_json`). `null`, a missing member and a number an amount
+  cannot hold (more than 30 decimal places, or too large for an `i128`) are `null`. Anything
+  else (text, even exact decimal text such as `"4.20"`; a boolean; a list; an object) makes the
+  whole record absent (`record.decode` answers `null`).
 - `Action::PlanResetRead` is now a struct variant `PlanResetRead { at: Option<Epoch> }` (a
   newtype around an `Option` cannot be internally tagged). Breaking for a Rust caller.
 - `Timing::new(poll, endpoint_source: Source)` takes a `Source`, not a string.
@@ -211,9 +217,10 @@ private; read it through the getters (`state()`, `usage()`, `next_fetch()`, ...)
 - **Source** is an enum (`Endpoint`, `ClaudeCode`, `StatusLine`, `Other(String)`); it serialises
   as its word, and any other word survives a round trip.
 - **Credit amounts** that cannot be represented are unknown (`None`), never zero and never an
-  error for the whole record or event (an event's, a snapshot's or a status file's amount that is
-  too large, has an exponent, is garbage or is no integer or text reads as unknown). A money
-  object whose amount is unusable gives neither amount nor currency (cl_audit's rule).
+  error for the whole record or event (an event's or a snapshot's amount that is too large, has
+  an exponent, is garbage or is no integer or text reads as unknown; a status file's amounts of
+  the wrong type are refused, under "JSON forms" above). A money object whose amount is unusable
+  gives neither amount nor currency (cl_audit's rule).
 - **`FetchState::word`** escapes like Swift's `"\(State.failed(s))"` (`"`, `\`, `'`, `\n`, `\r`,
   `\t`, `\0`; other controls as `\u{1B}`; everything else raw).
 - **Status group `1`** counts as true, as Swift's `JSONSerialization` bridges it.
