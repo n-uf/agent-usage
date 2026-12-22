@@ -127,7 +127,7 @@ sequenceDiagram
 - Booleans are not accepted as numbers for percents and dates (the Swift `NSNumber` quirk is not
   copied); the credits `enabled` / `out` flags do accept a number (non-zero is true), as Swift does.
 - Fractional seconds in an ISO date accept any number of digits.
-- `status::clean_line` shortens by characters, not grapheme clusters.
+- `status::clean_line` shortens by grapheme clusters, as Swift's `Character`s are counted.
 - Only the stale tier of cl_audit's `ProfileDisplay` is ported, not its drawing helpers; plan
   log-line helpers are not ported (they are presentation, not rules).
 
