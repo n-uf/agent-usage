@@ -2,6 +2,7 @@
 //! unchanged, events that say what is wrong with them, a view of the reader, the renew rules,
 //! and a restart that does not wait for an answer nobody will give. Sample data only.
 
+use agent_usage_model::claude::reader::SignInRead;
 use agent_usage_model::host::{self, ReaderHandle};
 use agent_usage_model::{Error, Usage};
 use serde_json::{json, Value};
@@ -575,6 +576,44 @@ fn a_token_never_enters_the_reader_so_the_view_cannot_show_one() {
     let snap = asked["reader"].to_string();
     for text in [&v, &snap] {
         assert!(!text.contains("sk-sample-secret") && !text.contains("\"token\":"));
+    }
+}
+
+#[test]
+fn every_kind_of_sign_in_refuses_a_token_and_keeps_its_form() {
+    let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let token = json!({"kind": "token", "key": "k1", "expiresAt": null, "plan": null});
+    for form in [
+        token,
+        json!({"kind": "notFound"}),
+        json!({"kind": "denied"}),
+        json!({"kind": "unreadable"}),
+    ] {
+        let kind = form["kind"].as_str().unwrap().to_string();
+        // as it is written: read back and written again, byte for byte
+        let read: SignInRead = serde_json::from_value(form.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), form, "{kind}");
+        if kind != "token" {
+            let text = format!(r#"{{"kind":"{kind}"}}"#);
+            assert_eq!(serde_json::to_string(&read).unwrap(), text);
+        }
+
+        let event = json!({"event": "signInRead", "generation": 0, "now": NOW, "read": form});
+        let kept = step(&r, event.clone())["reader"].clone();
+        assert_eq!(kept["kept"], form, "{kind}: the snapshot's form");
+        let restored = ReaderHandle::restore(&kept).unwrap();
+        assert_eq!(restored.snapshot(), kept, "{kind}: restored as it was");
+
+        // the same with a token: refused by name, in an event and in a snapshot
+        let mut stray = event.clone();
+        stray["read"]["token"] = json!("sk-sample-secret");
+        let why = host::eval("reader.handle", &json!({"reader": r, "event": stray}))
+            .expect_err(&kind)
+            .to_string();
+        assert!(why.contains("unknown field `token`"), "{kind}: {why}");
+        let mut snapshot = kept.clone();
+        snapshot["kept"]["token"] = json!("sk-sample-secret");
+        assert!(ReaderHandle::restore(&snapshot).is_err(), "{kind}");
     }
 }
 

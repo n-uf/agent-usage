@@ -293,9 +293,9 @@ fn sign_in_json(read: Option<&SignInRead>) -> Value {
         } => json!({
             "kind": "token", "key": key, "expiresAt": json::epoch(*expires_at), "plan": json::opt(plan.as_deref()),
         }),
-        SignInRead::NotFound => no_token("notFound"),
-        SignInRead::Denied => no_token("denied"),
-        SignInRead::Unreadable => no_token("unreadable"),
+        SignInRead::NotFound {} => no_token("notFound"),
+        SignInRead::Denied {} => no_token("denied"),
+        SignInRead::Unreadable {} => no_token("unreadable"),
     }
 }
 

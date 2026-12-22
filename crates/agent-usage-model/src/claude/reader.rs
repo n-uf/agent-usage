@@ -186,7 +186,9 @@ fn escape(why: &str) -> String {
 
 /// A sign-in as read, without its token: what the reader decides on. A member it does not have
 /// (a `token`, say) is refused by name, so that a host that hands one over by mistake is told
-/// rather than silently trusted to have it dropped.
+/// rather than silently trusted to have it dropped. The variants without fields are written
+/// `NotFound {}`, not `NotFound`: serde drops the members of a unit variant in an internally
+/// tagged enum unread, whatever `deny_unknown_fields` says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(
@@ -202,26 +204,26 @@ pub enum SignInRead {
         plan: Option<String>,
     },
     /// No sign-in for the folder: no item, or one Claude Code emptied.
-    NotFound,
+    NotFound {},
     /// The read was refused or timed out.
-    Denied,
+    Denied {},
     /// An item is there, but its text is not a sign-in in a known form.
-    Unreadable,
+    Unreadable {},
 }
 
 impl SignInRead {
     /// The state a read that gave no token puts the profile in.
     fn failure(&self) -> FetchState {
         match self {
-            SignInRead::Denied => FetchState::Denied,
-            SignInRead::Unreadable => FetchState::Unreadable,
+            SignInRead::Denied {} => FetchState::Denied,
+            SignInRead::Unreadable {} => FetchState::Unreadable,
             _ => FetchState::NoLogin,
         }
     }
 
     /// No sign-in, or one in an unknown form: a sign-in may be on its way.
     fn waits(&self) -> bool {
-        matches!(self, SignInRead::NotFound | SignInRead::Unreadable)
+        matches!(self, SignInRead::NotFound {} | SignInRead::Unreadable {})
     }
 }
 
@@ -1338,7 +1340,7 @@ impl ReaderMachine {
                 generation: self.generation,
             }];
         }
-        let read = self.kept.clone().unwrap_or(SignInRead::NotFound);
+        let read = self.kept.clone().unwrap_or(SignInRead::NotFound {});
         self.ask(&read, self.generation, now)
     }
 
@@ -1483,7 +1485,7 @@ impl ReaderMachine {
                 generation: self.generation,
             }];
         }
-        let read = self.kept.clone().unwrap_or(SignInRead::NotFound);
+        let read = self.kept.clone().unwrap_or(SignInRead::NotFound {});
         self.ask(&read, self.generation, now)
     }
 
@@ -1505,7 +1507,7 @@ impl ReaderMachine {
             }
             self.state = read.failure();
             // signed out: nothing to renew, so what the last renewal said is no help now
-            if *read == SignInRead::NotFound {
+            if *read == (SignInRead::NotFound {}) {
                 self.renew_note = None;
             }
             // no sign-in yet (or one it cannot read): look again soon, not at the next interval

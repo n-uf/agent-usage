@@ -408,7 +408,7 @@ fn no_sign_in_and_a_refused_read() {
     let mut none = machine();
     tick(&mut none, T0);
     check!(
-        sign_in(&mut none, SignInRead::NotFound, 0, T0) == [Action::KeepSignIn, Action::Save]
+        sign_in(&mut none, SignInRead::NotFound {}, 0, T0) == [Action::KeepSignIn, Action::Save]
             && *none.state() == FetchState::NoLogin
             && none.next_fetch() == at(60.0)
             && none.watches_sign_in(),
@@ -429,7 +429,7 @@ fn no_sign_in_and_a_refused_read() {
     );
     let mut denied = machine();
     tick(&mut denied, T0);
-    sign_in(&mut denied, SignInRead::Denied, 0, T0);
+    sign_in(&mut denied, SignInRead::Denied {}, 0, T0);
     check!(
         *denied.state() == FetchState::Denied
             && denied.next_fetch() == at(300.0)
@@ -1220,7 +1220,7 @@ fn renewals_run_at_most_every_thirty_minutes_one_at_a_time() {
         emptied.renew_note() == Some("couldn't renew"),
         "a failed renewal: its note"
     );
-    sign_in(&mut emptied, SignInRead::NotFound, 0, T0);
+    sign_in(&mut emptied, SignInRead::NotFound {}, 0, T0);
     check!(
         *emptied.state() == FetchState::NoLogin && emptied.renew_note().is_none(),
         "then no sign-in left: signed out, the note dropped"
@@ -2112,7 +2112,7 @@ fn no_plan_meets_a_lapsed_sign_in_no_sign_in_and_a_moved_folder() {
     let mut gone = machine();
     gone.handle(Event::AdoptNoPlan { since: T0 });
     tick(&mut gone, T0);
-    sign_in(&mut gone, SignInRead::NotFound, 0, T0);
+    sign_in(&mut gone, SignInRead::NotFound {}, 0, T0);
     check!(
         *gone.state() == FetchState::NoLogin && gone.no_plan_since().is_none(),
         "no sign-in any more: the sign-in state shows, no first day kept"

@@ -66,9 +66,9 @@ impl SignIn {
                 expires_at: t.expires_at,
                 plan: t.plan.clone(),
             },
-            SignIn::NotFound => SignInRead::NotFound,
-            SignIn::Denied => SignInRead::Denied,
-            SignIn::Unreadable => SignInRead::Unreadable,
+            SignIn::NotFound => SignInRead::NotFound {},
+            SignIn::Denied => SignInRead::Denied {},
+            SignIn::Unreadable => SignInRead::Unreadable {},
         }
     }
 }
