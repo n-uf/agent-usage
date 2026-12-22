@@ -52,28 +52,47 @@ cp "$lib" "$out/libagent_usage.a"
 cp crates/agent-usage-ffi/include/agent_usage.h "$out/agent_usage.h"
 cp crates/agent-usage-ffi/include/module.modulemap "$out/module.modulemap"
 
+# The checks must not pass on a library they could not read. Each tool's output is taken into a
+# variable first, so a tool that fails stops the script; in `tool | grep` the failure would look
+# like "nothing found".
+die() { echo "build-mac: $*" >&2; exit 1; }
+
+# `--no-llvm-bc`, where nm has it, reads the native symbol tables and leaves out LLVM bitcode,
+# which a newer rustc may write and Xcode's nm cannot read. It leaves such a member out without a
+# word, so every member of the archive must also show up in what nm printed.
+nm_flags=()
+nm_help="$(nm --help 2>&1 || true)"
+case "$nm_help" in *--no-llvm-bc*) nm_flags=(--no-llvm-bc) ;; esac
+undefined="$(nm ${nm_flags[@]+"${nm_flags[@]}"} -u "$out/libagent_usage.a")" || die "nm could not read the library"
+members="$(ar t "$out/libagent_usage.a" | grep -v '^__\.SYMDEF' | sort)" || die "ar could not list the library"
+unread="$(comm -23 <(echo "$members") <(sed -n 's/:$//p' <<<"$undefined" | sort))"
+[ -z "$unread" ] || die "nm did not read these members of the library:
+$(head -5 <<<"$unread")"
+
 # no credential access: no Security.framework symbol, no `security` tool
-if nm -u "$out/libagent_usage.a" 2>/dev/null | grep -E '_Sec[A-Z][A-Za-z]*|Security' >/dev/null; then
+if grep -E '_Sec[A-Z][A-Za-z]*|Security' <<<"$undefined" >/dev/null; then
     echo "build-mac: the library references Security.framework:" >&2
-    nm -u "$out/libagent_usage.a" 2>/dev/null | grep -E '_Sec[A-Z][A-Za-z]*|Security' | sort -u | head >&2
+    grep -E '_Sec[A-Z][A-Za-z]*|Security' <<<"$undefined" | sort -u | head >&2
     exit 1
 fi
-if strings -a "$out/libagent_usage.a" | grep -E '/usr/bin/security' >/dev/null; then
-    echo "build-mac: the library names the security tool" >&2
-    exit 1
+text="$(strings -a "$out/libagent_usage.a")" || die "strings could not read the library"
+[ -n "$text" ] || die "strings found nothing in the library"
+if grep -E '/usr/bin/security' <<<"$text" >/dev/null; then
+    die "the library names the security tool"
 fi
 
 # no path of the building machine: not the home folder, not the repo's own location
 for needle in "$HOME" "$root"; do
-    if [ "${#needle}" -gt 1 ] && strings -a "$out/libagent_usage.a" | grep -F -- "$needle" >/dev/null; then
+    if [ "${#needle}" -gt 1 ] && grep -F -- "$needle" <<<"$text" >/dev/null; then
         echo "build-mac: the library holds a path of this machine ($needle):" >&2
-        strings -a "$out/libagent_usage.a" | grep -F -- "$needle" | sort -u | head -5 >&2
+        grep -F -- "$needle" <<<"$text" | sort -u | head -5 >&2
         exit 1
     fi
 done
 
 # the deployment target is what was asked for
-minos="$(otool -l "$out/libagent_usage.a" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}' || true)"
+load_commands="$(otool -l "$out/libagent_usage.a")" || die "otool could not read the library"
+minos="$(awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}' <<<"$load_commands")"
 echo "minos: ${minos:-unknown}"
 [ "${minos:-}" = "13.0" ] || { echo "build-mac: expected minos 13.0" >&2; exit 1; }
 
