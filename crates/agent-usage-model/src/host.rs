@@ -20,7 +20,7 @@
 //! [`Action`]s and of a [`Usage`] (their serde forms, camelCase, a time in seconds, an amount
 //! as exact text).
 
-use crate::claude::reader::{Action, Event, FetchState, ReaderMachine, Timing};
+use crate::claude::reader::{Action, Event, FetchState, ReaderMachine, SignInRead, Timing};
 use crate::error::Error;
 use crate::json::{self, num, Obj};
 use crate::model::{Source, Usage};
@@ -143,8 +143,19 @@ impl ReaderHandle {
 ///   "numbersOrganization": "org-1", "numbersKey": "74036f34", "generation": 3,
 ///   "stopped": false, "renewing": false, "nextFetch": 1800000300, "noPlanSince": null,
 ///   "plan": "Max 5x", "renewNote": null, "failing": true, "inFlight": false,
-///   "onOtherAccount": false, "watchesSignIn": false, "resetReadAt": 1800007202 }
+///   "onOtherAccount": false, "watchesSignIn": false, "resetReadAt": 1800007202,
+///   "loginEmail": "ann@example.com",
+///   "kept": {"kind": "token", "key": "74036f34", "expiresAt": 1800028800, "plan": "max"},
+///   "loginRejected": false, "lastLoginRead": 1800000000, "rewriteDue": false }
 /// ```
+///
+/// The last five say what the reader knows of the sign-in it keeps, never the token: the address
+/// the account lookup gave for it (`loginEmail`), the sign-in as last read (`kept`: `kind` is
+/// `token`, `notFound`, `denied` or `unreadable`, and `key`, `expiresAt` and `plan` are `null`
+/// unless it is a token), whether the endpoint refused it (`loginRejected`), when it was last
+/// read (`lastLoginRead`, `null` for never) and whether the next save writes the record even
+/// when nothing changed (`rewriteDue`). A sign-in's `key` is the host's own short identifier of
+/// the token (by default the first 8 hex characters of the token's SHA-256), never the token.
 pub fn view_of(m: &ReaderMachine, now: Epoch) -> Value {
     let state = m.state();
     let reason = match state {
@@ -176,7 +187,37 @@ pub fn view_of(m: &ReaderMachine, now: Epoch) -> Value {
         "onOtherAccount": m.on_other_account(),
         "watchesSignIn": m.watches_sign_in(),
         "resetReadAt": json::epoch(m.reset_read_at(now)),
+        "loginEmail": json::opt(m.login_email()),
+        "kept": sign_in_json(m.kept()),
+        "loginRejected": m.login_rejected(),
+        "lastLoginRead": json::epoch(Some(m.last_login_read())),
+        "rewriteDue": m.rewrite_due(),
     })
+}
+
+/// A sign-in as read, without its token: `{"kind", "key", "expiresAt", "plan"}`, or `null` for
+/// none. `kind` is `token`, `notFound`, `denied` or `unreadable`; the other three members are
+/// `null` unless it is a token (and `expiresAt` and `plan` when the sign-in does not say).
+fn sign_in_json(read: Option<&SignInRead>) -> Value {
+    let Some(read) = read else {
+        return Value::Null;
+    };
+    match read {
+        SignInRead::Token {
+            key,
+            expires_at,
+            plan,
+        } => json!({
+            "kind": "token", "key": key, "expiresAt": json::epoch(*expires_at), "plan": json::opt(plan.as_deref()),
+        }),
+        SignInRead::NotFound => no_token("notFound"),
+        SignInRead::Denied => no_token("denied"),
+        SignInRead::Unreadable => no_token("unreadable"),
+    }
+}
+
+fn no_token(kind: &str) -> Value {
+    json!({ "kind": kind, "key": null, "expiresAt": null, "plan": null })
 }
 
 /// An event from its JSON form (`{"event": "tick", "now": ..., ...}`).

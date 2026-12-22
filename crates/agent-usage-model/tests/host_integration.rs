@@ -250,6 +250,11 @@ fn the_view_says_what_a_host_shows_of_the_reader() {
         "onOtherAccount",
         "watchesSignIn",
         "resetReadAt",
+        "loginEmail",
+        "kept",
+        "loginRejected",
+        "lastLoginRead",
+        "rewriteDue",
     ] {
         assert!(view.get(key).is_some(), "{key} is missing: {view}");
     }
@@ -296,6 +301,113 @@ fn the_view_says_what_a_host_shows_of_the_reader() {
     assert_eq!(view["unconfirmed"], false);
     assert_eq!(view["held"], Value::Null);
     assert_eq!(view["stopped"], false);
+}
+
+fn view_at(reader: &Value, now: f64) -> Value {
+    host::eval("reader.view", &json!({"reader": reader, "now": now})).unwrap()
+}
+
+#[test]
+fn the_view_says_what_the_reader_knows_of_its_sign_in() {
+    // a reader that has not looked: every member is there, with nothing in it
+    let fresh = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let v = view_at(&fresh, NOW);
+    assert_eq!(v["loginEmail"], Value::Null);
+    assert_eq!(v["kept"], Value::Null);
+    assert_eq!(v["loginRejected"], false);
+    assert_eq!(
+        v["lastLoginRead"],
+        Value::Null,
+        "never read is null, like nextFetch"
+    );
+    assert_eq!(v["rewriteDue"], false);
+
+    // a token was read: its key, when it lapses and its plan, never the token
+    let asked = asking();
+    let v = view_at(&asked["reader"], NOW + 1.0);
+    assert_eq!(
+        v["kept"],
+        json!({"kind": "token", "key": "k1", "expiresAt": NOW + 8.0 * 3600.0, "plan": "max"})
+    );
+    assert_eq!(v["lastLoginRead"], NOW);
+    assert_eq!(v["loginEmail"], Value::Null, "no account looked up yet");
+    assert!(v["lastLoginRead"].is_number() && v["kept"]["expiresAt"].is_number());
+
+    // the account lookup's address, once it answers
+    let done = taken(&asked, {
+        let parsed = host::eval(
+            "usage.parse",
+            &json!({"body": body(), "now": NOW + 1.0, "source": "endpoint"}),
+        )
+        .unwrap();
+        parsed["reading"].clone()
+    });
+    assert_eq!(
+        view_at(&done["reader"], NOW + 3.0)["loginEmail"],
+        "ann@example.com"
+    );
+
+    // a token that says neither when it lapses nor its plan
+    let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let s = step(
+        &r,
+        json!({"event": "tick", "now": NOW, "statusLine": null, "folderThere": true}),
+    );
+    let bare = step(
+        &s["reader"],
+        json!({"event": "signInRead", "generation": 0, "now": NOW,
+               "read": {"kind": "token", "key": "k2", "expiresAt": null, "plan": null}}),
+    );
+    assert_eq!(
+        view_at(&bare["reader"], NOW)["kept"],
+        json!({"kind": "token", "key": "k2", "expiresAt": null, "plan": null})
+    );
+
+    // the sign-ins that are no token carry their kind alone
+    for kind in ["notFound", "denied", "unreadable"] {
+        let r = step(
+            &s["reader"],
+            json!({"event": "signInRead", "generation": 0, "now": NOW + 5.0,
+                   "read": {"kind": kind}}),
+        );
+        assert_eq!(
+            view_at(&r["reader"], NOW + 5.0)["kept"],
+            json!({"kind": kind, "key": null, "expiresAt": null, "plan": null}),
+            "{kind}"
+        );
+        assert_eq!(view_at(&r["reader"], NOW + 5.0)["lastLoginRead"], NOW + 5.0);
+    }
+
+    // the endpoint refused the sign-in
+    let refused = step(
+        &asked["reader"],
+        json!({"event": "usageFailed", "failure": "signInRejected", "asked": NOW,
+               "generation": 0, "now": NOW + 1.0, "key": "k1"}),
+    );
+    assert_eq!(
+        view_at(&refused["reader"], NOW + 1.0)["loginRejected"],
+        true
+    );
+
+    // a refresh asked for: the next save writes the record whether or not anything changed
+    let refresh = step(&fresh, json!({"event": "refreshRequested"}));
+    assert_eq!(view_at(&refresh["reader"], NOW)["rewriteDue"], true);
+}
+
+#[test]
+fn a_token_never_enters_the_reader_so_the_view_cannot_show_one() {
+    // an event takes a key, not a token: a member that names one is refused by name
+    let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    let with_token = json!({"event": "signInRead", "generation": 0, "now": NOW,
+        "read": {"kind": "token", "key": "k1", "token": "sk-sample-secret", "expiresAt": null, "plan": null}});
+    assert!(host::eval("reader.handle", &json!({"reader": r, "event": with_token})).is_err());
+    // the key in the view is the key the host gave and nothing else
+    let asked = asking();
+    let v = view_at(&asked["reader"], NOW).to_string();
+    let snap = asked["reader"].to_string();
+    for text in [&v, &snap] {
+        assert!(!text.contains("sk-sample-secret") && !text.contains("\"token\":"));
+    }
 }
 
 // -- the renew rules ----------------------------------------------------------------------------

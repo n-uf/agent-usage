@@ -184,13 +184,16 @@ fn escape(why: &str) -> String {
     out
 }
 
-/// A sign-in as read, without its token: what the reader decides on.
+/// A sign-in as read, without its token: what the reader decides on. A member it does not have
+/// (a `token`, say) is refused by name, so that a host that hands one over by mistake is told
+/// rather than silently trusted to have it dropped.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase"
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
 )]
 pub enum SignInRead {
     Token {

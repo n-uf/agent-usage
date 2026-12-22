@@ -105,7 +105,10 @@ member that has nothing.
   "generation": 3, "stopped": false, "renewing": false,
   "nextFetch": 1800000300, "noPlanSince": null, "plan": "Max 5x", "renewNote": null,
   "failing": true, "inFlight": false, "onOtherAccount": false, "watchesSignIn": false,
-  "resetReadAt": 1800007202 }
+  "resetReadAt": 1800007202,
+  "loginEmail": "ann@example.com",
+  "kept": { "kind": "token", "key": "74036f34", "expiresAt": 1800028800, "plan": "max" },
+  "loginRejected": false, "lastLoginRead": 1800000000, "rewriteDue": false }
 ```
 
 - `state`: the state's word as the Swift raw value (a failure's reason is escaped in it);
@@ -124,6 +127,18 @@ member that has nothing.
   folder is signed in to another account than the profile's; `watchesSignIn`: the folder's
   record should be watched for a sign-in; `resetReadAt`: when to read again for a full limit's
   reset (`null`: none planned).
+- The sign-in the reader keeps (never its token):
+  - `loginEmail`: the address the account lookup gave for it (`null` until one answers).
+  - `kept`: the sign-in as last read, `null` before any read. `kind` is `token`, `notFound`,
+    `denied` or `unreadable`; `key`, `expiresAt` (when it lapses, `null` when the sign-in does
+    not say) and `plan` are `null` unless it is a `token`.
+  - `loginRejected`: the endpoint refused the kept sign-in at the last read.
+  - `lastLoginRead`: when the sign-in was last read (`null`: never).
+  - `rewriteDue`: the next save writes the record even when nothing changed.
+- A sign-in's `key` is the host's own short identifier for a token. The library derives it as
+  the first 8 hex characters of the token's SHA-256 unless the host gives one with
+  `au_credential_provide`. No token enters the reader (an event with a `token` member is
+  refused), so the view, the snapshot and the actions carry the key and never a token.
 
 ### Restarting a reader
 

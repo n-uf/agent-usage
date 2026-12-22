@@ -19,6 +19,8 @@ guard step.contains("\"action\":\"readSignIn\"") else { fail("reader tick: \(ste
 guard let v = au_reader_view(reader, 1800000001) else { fail("au_reader_view NULL") }
 let view = String(cString: v); au_free(v)
 guard view.contains("\"stateKind\":\"idle\""), view.contains("\"inFlight\":true") else { fail("reader view: \(view)") }
+guard view.contains("\"kept\":null"), view.contains("\"loginEmail\":null"), view.contains("\"lastLoginRead\":null"),
+      view.contains("\"loginRejected\":false"), view.contains("\"rewriteDue\":false") else { fail("reader view's sign-in members: \(view)") }
 au_reader_free(reader)
 
 // ---- the reference transport: the host's own URLSession ---------------------------------------

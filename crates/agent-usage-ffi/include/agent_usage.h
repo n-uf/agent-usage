@@ -125,7 +125,19 @@ char *au_reader_handle(AuReader *reader, const char *event_json);
  *     "inFlight": false,                a read is under way
  *     "onOtherAccount": false,          the folder signed in to another account
  *     "watchesSignIn": false,           the folder's record should be watched for a sign-in
- *     "resetReadAt": 1800007202 | null  when to read again for a full limit's reset }
+ *     "resetReadAt": 1800007202 | null, when to read again for a full limit's reset
+ *
+ *     the sign-in the reader keeps (never its token):
+ *     "loginEmail": "ann@example.com" | null,  the address the account lookup gave for it
+ *     "kept": { "kind": "token", "key": "74036f34", "expiresAt": 1800028800 | null,
+ *               "plan": "max" | null } | null,  the sign-in as last read; kind is token,
+ *                                       notFound, denied or unreadable, and key, expiresAt
+ *                                       and plan are null unless it is a token; the key is
+ *                                       the host's short identifier of the token (by default
+ *                                       the first 8 hex characters of its SHA-256)
+ *     "loginRejected": false,           the endpoint refused the kept sign-in
+ *     "lastLoginRead": 1800000000 | null,  when it was last read (null: never)
+ *     "rewriteDue": false }             the next save writes the record even if unchanged
  */
 char *au_reader_view(const AuReader *reader, double now);
 

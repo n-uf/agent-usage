@@ -82,6 +82,10 @@ int main(void) {
     r = au_reader_view(reader, 1800000001.0);
     CHECK(r && strstr(r, "\"stateKind\":\"idle\"") != NULL && strstr(r, "\"inFlight\":true") != NULL,
           "the view says a read is under way");
+    CHECK(strstr(r, "\"kept\":null") != NULL && strstr(r, "\"loginEmail\":null") != NULL &&
+              strstr(r, "\"lastLoginRead\":null") != NULL &&
+              strstr(r, "\"loginRejected\":false") != NULL && strstr(r, "\"rewriteDue\":false") != NULL,
+          "the view has the sign-in's members, empty before one is read");
     printf("reader.view -> %s\n", r);
     au_free(r);
     char *snap = au_reader_snapshot(reader);
