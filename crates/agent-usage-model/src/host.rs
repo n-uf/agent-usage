@@ -42,6 +42,7 @@ pub const OPS: &[&str] = &[
     "reader.handle",
     "reader.resume",
     "reader.view",
+    "reader.inspect",
     "reader.needs_sign_in_read",
     "reader.renews_in",
     "reader.may_renew_by_itself",
@@ -69,6 +70,7 @@ pub fn eval(op: &str, input: &Value) -> Result<Value, Error> {
         "reader.handle" => reader_handle(i),
         "reader.resume" => reader_resume(i),
         "reader.view" => reader_view(i),
+        "reader.inspect" => reader_inspect(i),
         "reader.needs_sign_in_read" => reader_needs_sign_in_read(i),
         "reader.renews_in" => reader_renews_in(i),
         "reader.may_renew_by_itself" => reader_may_renew(i),
@@ -132,6 +134,13 @@ impl ReaderHandle {
     /// What a host shows of the reader at `now`, as JSON (the shape is in `docs/model.md`).
     pub fn view(&self, now: Epoch) -> Value {
         view_of(&self.machine, now)
+    }
+
+    /// The reader's inner fields as JSON (the shape is on [`inspect_of`]). **For tests and
+    /// diagnostics only**, not covered by the library's compatibility promises; a host's own
+    /// logic reads [`ReaderHandle::view`].
+    pub fn inspect(&self) -> Value {
+        inspect_of(&self.machine)
     }
 }
 
@@ -207,6 +216,66 @@ pub fn view_of(m: &ReaderMachine, now: Epoch) -> Value {
 fn timing_json(t: &Timing) -> Value {
     // (plain numbers and a word: it always serialises)
     serde_json::to_value(t).unwrap_or(Value::Null)
+}
+
+/// The reader's inner fields, for tests and diagnostics: what a check program looks at beyond
+/// the view (the schedule's inner workings, the keys' tables, the plan facts, the sign-in kept).
+/// **Not covered by the library's compatibility promises**: a member may be added, changed or
+/// dropped with any release, and a host's own logic reads [`view_of`] instead. A time that is
+/// not known is `null`, as in the view; a seat, the plan facts and a failure are in their
+/// snapshot forms.
+///
+/// ```json
+/// { "timing": { ... }, "linked": {"provider": "claude", "account": "acct-1", ...} | null,
+///   "seen": { ... } | null, "loginEmail": null, "loginAccount": null, "loginOrganization": null,
+///   "profileFor": null, "heldReads": 0, "ownerByKey": {"k1": "ann@example.com"},
+///   "accountByKey": {}, "organizationByKey": {}, "lookupFails": 0, "nextLookup": null,
+///   "planFacts": { ... } | null, "planKey": null, "planCheckedAt": null,
+///   "claudeNoLimitsKey": null, "nextPlanCheck": null, "kept": <as in the view>,
+///   "lastLoginRead": null, "expiredLineAt": null, "loginRejected": false,
+///   "forceLoginRead": false, "backoff": 0.0, "askedKey": null, "fallingBackFrom": null,
+///   "lastAsked": null, "rewriteDue": false, "signInChangedAt": null, "signInRetries": 0 }
+/// ```
+pub fn inspect_of(m: &ReaderMachine) -> Value {
+    // (plain data: it always serialises)
+    fn plain<T: serde::Serialize>(v: Option<&T>) -> Value {
+        v.map_or(Value::Null, |x| {
+            serde_json::to_value(x).unwrap_or(Value::Null)
+        })
+    }
+    let t = |e: Epoch| json::epoch(Some(e));
+    json!({
+        "timing": timing_json(m.timing()),
+        "linked": plain(m.linked()),
+        "seen": plain(m.seen()),
+        "loginEmail": json::opt(m.login_email()),
+        "loginAccount": json::opt(m.login_account()),
+        "loginOrganization": json::opt(m.login_organization()),
+        "profileFor": json::opt(m.profile_for()),
+        "heldReads": m.held_reads(),
+        "ownerByKey": m.owner_by_key(),
+        "accountByKey": m.account_by_key(),
+        "organizationByKey": m.organization_by_key(),
+        "lookupFails": m.lookup_fails(),
+        "nextLookup": t(m.next_lookup()),
+        "planFacts": plain(m.plan_facts()),
+        "planKey": json::opt(m.plan_key()),
+        "planCheckedAt": t(m.plan_checked_at()),
+        "claudeNoLimitsKey": json::opt(m.claude_no_limits_key()),
+        "nextPlanCheck": t(m.next_plan_check()),
+        "kept": sign_in_json(m.kept()),
+        "lastLoginRead": t(m.last_login_read()),
+        "expiredLineAt": t(m.expired_line_at()),
+        "loginRejected": m.login_rejected(),
+        "forceLoginRead": m.force_login_read(),
+        "backoff": m.backoff(),
+        "askedKey": json::opt(m.asked_key()),
+        "fallingBackFrom": plain(m.falling_back_from()),
+        "lastAsked": t(m.last_asked()),
+        "rewriteDue": m.rewrite_due(),
+        "signInChangedAt": json::epoch(m.sign_in_changed_at()),
+        "signInRetries": m.sign_in_retries(),
+    })
 }
 
 /// A sign-in as read, without its token: `{"kind", "key", "expiresAt", "plan"}`, or `null` for
@@ -377,6 +446,11 @@ fn reader_resume(i: &Obj) -> Result<Value, Error> {
 fn reader_view(i: &Obj) -> Result<Value, Error> {
     let now = num(i.get("now")).ok_or_else(|| bad("\"now\" (seconds since 1970) is required"))?;
     Ok(reader_of(i)?.view(now))
+}
+
+/// `reader.inspect`: `reader` (a snapshot): [`inspect_of`]. For tests and diagnostics only.
+fn reader_inspect(i: &Obj) -> Result<Value, Error> {
+    Ok(reader_of(i)?.inspect())
 }
 
 /// `reader.needs_sign_in_read`: `reader` and `now`. Answers `{needsSignInRead}`: the kept sign-in

@@ -723,6 +723,27 @@ impl ReaderMachine {
     pub fn numbers_key(&self) -> Option<&str> {
         self.numbers_key.as_deref()
     }
+    /// The address the account lookup gave, by sign-in key (for `reader.inspect` only).
+    pub(crate) fn owner_by_key(&self) -> &BTreeMap<String, String> {
+        &self.owner_by_key
+    }
+    /// The account id the lookup gave, by sign-in key (for `reader.inspect` only).
+    pub(crate) fn account_by_key(&self) -> &BTreeMap<String, String> {
+        &self.account_by_key
+    }
+    /// The organisation id the lookup gave, by sign-in key (for `reader.inspect` only).
+    pub(crate) fn organization_by_key(&self) -> &BTreeMap<String, String> {
+        &self.organization_by_key
+    }
+    /// The time of the last status line reading taken in while the state was expired (for
+    /// `reader.inspect` only).
+    pub(crate) fn expired_line_at(&self) -> Epoch {
+        self.expired_line_at
+    }
+    /// The sign-in key the read under way was asked with (for `reader.inspect` only).
+    pub(crate) fn asked_key(&self) -> Option<&str> {
+        self.asked_key.as_deref()
+    }
     /// A reading held until its sign-in's account is known.
     pub fn held(&self) -> Option<&Held> {
         self.held.as_ref()

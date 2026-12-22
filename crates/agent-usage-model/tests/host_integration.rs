@@ -603,6 +603,107 @@ fn the_sign_in_is_read_again_by_the_readers_rule() {
     assert!(host::eval("reader.needs_sign_in_read", &json!({"now": NOW})).is_err());
 }
 
+// -- the inner fields (tests and diagnostics) ---------------------------------------------------
+
+fn inspect(reader: &Value) -> Value {
+    host::eval("reader.inspect", &json!({"reader": reader})).unwrap()
+}
+
+#[test]
+fn inspect_answers_the_inner_fields_the_check_programs_read() {
+    let fresh = new_reader(json!({"account": "acct-1", "organization": "org-1",
+                                  "email": "ann@example.com"}));
+    let v = inspect(&fresh);
+    let want = json!({
+        "timing": view_at(&fresh, NOW)["timing"],
+        "linked": {"provider": "claude", "account": "acct-1", "organization": "org-1",
+                   "email": "ann@example.com"},
+        "seen": null, "loginEmail": null, "loginAccount": null, "loginOrganization": null,
+        "profileFor": null, "heldReads": 0, "ownerByKey": {}, "accountByKey": {},
+        "organizationByKey": {}, "lookupFails": 0, "nextLookup": null, "planFacts": null,
+        "planKey": null, "planCheckedAt": null, "claudeNoLimitsKey": null,
+        "nextPlanCheck": null, "kept": null, "lastLoginRead": null, "expiredLineAt": null,
+        "loginRejected": false, "forceLoginRead": false, "backoff": 0.0, "askedKey": null,
+        "fallingBackFrom": null, "lastAsked": null, "rewriteDue": false,
+        "signInChangedAt": null, "signInRetries": 0,
+    });
+    assert_eq!(v, want);
+    // a reader linked to no account: `linked` is null
+    let none = host::eval("reader.new", &json!({"firstFetch": NOW})).unwrap();
+    assert_eq!(inspect(&none["reader"])["linked"], Value::Null);
+
+    // every member is one of the snapshot's own (so a rename there cannot go unseen), and the
+    // ones that are no times and no sign-in are the snapshot's values
+    let asked = asking();
+    let done = taken(
+        &asked,
+        host::eval(
+            "usage.parse",
+            &json!({"body": body(), "now": NOW + 1.0, "source": "endpoint"}),
+        )
+        .unwrap()["reading"]
+            .clone(),
+    );
+    let v = inspect(&done["reader"]);
+    let snapshot = done["reader"].as_object().unwrap();
+    for (name, value) in v.as_object().unwrap() {
+        let own = snapshot
+            .get(name)
+            .unwrap_or_else(|| panic!("{name} is not in the snapshot"));
+        let is_time = own.is_string() && own.as_str().unwrap().starts_with("distant");
+        let is_finite_time = name.ends_with("At") || name.ends_with("Read") || name == "nextLookup";
+        if !is_time && !is_finite_time && name != "kept" && name != "timing" {
+            assert_eq!(value, own, "{name}");
+        }
+    }
+    assert_eq!(v["ownerByKey"], json!({"k1": "ann@example.com"}));
+    assert_eq!(v["accountByKey"], json!({"k1": "acct-1"}));
+    assert_eq!(v["organizationByKey"], json!({"k1": "org-1"}));
+    assert_eq!(v["loginEmail"], "ann@example.com");
+    assert_eq!(v["loginAccount"], "acct-1");
+    assert_eq!(v["profileFor"], "k1");
+    assert_eq!(v["kept"]["key"], "k1");
+    assert_eq!(v["lastLoginRead"], NOW);
+
+    // while a read is under way, the key it was asked with; a failure being fallen back from
+    assert_eq!(inspect(&asked["reader"])["askedKey"], "k1");
+    let first = step(
+        &asked["reader"],
+        json!({"event": "usageFailed", "failure": {"http": 500}, "asked": NOW,
+               "generation": 0, "now": NOW + 1.0, "key": "k1"}),
+    );
+    let v = inspect(&first["reader"]);
+    assert_eq!(v["fallingBackFrom"], json!({"http": 500}));
+    assert_eq!(v["lastAsked"], NOW);
+
+    // the plan facts of a profile reply, and the sign-in they are for
+    let looked = step(
+        &asked["reader"],
+        json!({"event": "planLooked", "key": "k1", "asked": NOW, "generation": 0, "now": NOW + 2.0,
+               "facts": {"orgType": "claude_max", "tier": null, "billing": null, "status": null,
+                         "subscriptionCreatedAt": null, "hasMax": true, "hasPro": false}}),
+    );
+    let v = inspect(&looked["reader"]);
+    assert_eq!(v["planFacts"]["orgType"], "claude_max");
+    assert_eq!(v["planFacts"]["hasMax"], true);
+    assert_eq!(v["planKey"], "k1");
+    assert_eq!(v["planCheckedAt"], NOW + 2.0);
+
+    // a sign-in the endpoint refused
+    let refused = step(
+        &asked["reader"],
+        json!({"event": "usageFailed", "failure": "signInRejected", "asked": NOW,
+               "generation": 0, "now": NOW + 1.0, "key": "k1"}),
+    );
+    let v = inspect(&refused["reader"]);
+    assert_eq!(v["loginRejected"], true);
+    assert_eq!(v["signInRetries"], 0);
+
+    // it is for a reader: a snapshot is needed
+    assert!(host::eval("reader.inspect", &json!({})).is_err());
+    assert!(host::eval("reader.inspect", &json!({"reader": {"nope": 1}})).is_err());
+}
+
 // -- the renew rules ----------------------------------------------------------------------------
 
 #[test]

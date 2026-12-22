@@ -56,6 +56,16 @@ Host operations: the contract's 21 shared ones (all but `reader.script`) plus
   `reader` is the next snapshot; keep it as text between calls.
 - `reader.view {reader, now}` answers the view below.
 - `reader.resume {reader}` answers `{reader, state}`: the snapshot after a restart (below).
+- `reader.inspect {reader}` answers the reader's inner fields: `timing`, `linked`, `seen`,
+  `loginEmail`, `loginAccount`, `loginOrganization`, `profileFor`, `heldReads`, `ownerByKey`,
+  `accountByKey`, `organizationByKey` (sign-in key to address, account id, organisation id),
+  `lookupFails`, `nextLookup`, `planFacts`, `planKey`, `planCheckedAt`, `claudeNoLimitsKey`,
+  `nextPlanCheck`, `kept` (as in the view), `lastLoginRead`, `expiredLineAt`, `loginRejected`,
+  `forceLoginRead`, `backoff`, `askedKey`, `fallingBackFrom`, `lastAsked`, `rewriteDue`,
+  `signInChangedAt`, `signInRetries`. A time not known is `null`, as in the view; a seat, the
+  plan facts and a failure are in their snapshot forms. **For tests and diagnostics only: not
+  covered by compatibility promises**, its members may change with any release; a host's own
+  logic reads `reader.view`. (`ReaderHandle::inspect`.)
 - `reader.needs_sign_in_read {reader, now}` answers `{needsSignInRead}`: the kept sign-in is to
   be read again at `now`. True when a read was forced (a refresh was asked for), or the kept
   sign-in is not usable (none kept, rejected by the endpoint, or lapsing within `expiresSoon`)

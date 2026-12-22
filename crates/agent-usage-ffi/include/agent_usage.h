@@ -49,6 +49,14 @@ void au_free(char *s);
  * or the host's own word) as well; without them the call is "badInput". Returns the
  * operation's JSON result, or {"error": ..., "kind": "unknownOp" | "badInput"}. Never NULL;
  * release with au_free(). The operations are listed in docs/model.md.
+ *
+ * The operations on a reader take its au_reader_snapshot() text as "reader": "reader.view"
+ * (the view au_reader_view() answers), "reader.needs_sign_in_read" ({"reader", "now"}: whether
+ * the kept sign-in is to be read again, the rule the reader's tick applies) and, for tests and
+ * diagnostics only, "reader.inspect" ({"reader"}: the reader's inner fields). "reader.inspect"
+ * is not covered by this library's compatibility promises: its members may change with any
+ * release. "profile.parse" also answers "accountKeys" and "organizationKeys": the sorted member
+ * names, never the values, of the profile reply's account and organization objects.
  */
 char *au_eval(const char *op, const char *input_json);
 
