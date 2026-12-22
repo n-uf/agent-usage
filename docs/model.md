@@ -192,7 +192,9 @@ they are stay.
 - A time is a number; an unbounded one (a reader that has never looked) is `"distantPast"` /
   `"distantFuture"` in a snapshot only.
 - An amount is an exact decimal as text (`"6.40"`) in readings and snapshots. (The contract
-  surface keeps its numbers.)
+  surface keeps its numbers.) An amount an event, a snapshot or a status file carries that is
+  not one (text with an exponent, garbage, too large, a fractional number, a boolean) is unknown
+  (`null`) and does not refuse what it is in.
 - `Action::PlanResetRead` is now a struct variant `PlanResetRead { at: Option<Epoch> }` (a
   newtype around an `Option` cannot be internally tagged). Breaking for a Rust caller.
 - `Timing::new(poll, endpoint_source: Source)` takes a `Source`, not a string.
@@ -209,14 +211,17 @@ private; read it through the getters (`state()`, `usage()`, `next_fetch()`, ...)
 - **Source** is an enum (`Endpoint`, `ClaudeCode`, `StatusLine`, `Other(String)`); it serialises
   as its word, and any other word survives a round trip.
 - **Credit amounts** that cannot be represented are unknown (`None`), never zero and never an
-  error for the whole record. When the amount is unusable the currency is kept.
+  error for the whole record or event (an event's, a snapshot's or a status file's amount that is
+  too large, has an exponent, is garbage or is no integer or text reads as unknown). A money
+  object whose amount is unusable gives neither amount nor currency (cl_audit's rule).
 - **`FetchState::word`** escapes like Swift's `"\(State.failed(s))"` (`"`, `\`, `'`, `\n`, `\r`,
   `\t`, `\0`; other controls as `\u{1B}`; everything else raw).
 - **Status group `1`** counts as true, as Swift's `JSONSerialization` bridges it.
 - **Whitespace trims** use Swift's `.whitespaces` (tab and Unicode Zs, so NBSP), not line breaks.
-- **`clean_line`** also replaces Cf (format) characters (U+200B-U+200F, U+202A-U+202E,
-  U+2060-U+2064, U+FEFF), which Swift keeps. A deliberate deviation: invisible characters have no
-  place in a status line. It works on chars, not grapheme clusters.
+- **`clean_line`** replaces every Cc (control) and Cf (format) character and the line and
+  paragraph separators with a space, as Swift's `CharacterSet.controlCharacters` and `.newlines`
+  do (the Cf table is Unicode 15.1's, in one place in `status.rs`), and cuts at a number of
+  grapheme clusters, as Swift's `Character`s are counted (`unicode-segmentation`).
 - **`email()`** looks at `account.email_address`, then `account.email`, then searches.
 - **`Decimal`** equality and order survive a scale overflow (compared by parts). Its `f64`
   conversion passes through `f64` (documented in the type); money is carried as `Decimal`, and
@@ -236,6 +241,34 @@ Checked on a Mac with `ISO8601DateFormatter`. It trims whitespace and accepts an
 - A fraction is cut to milliseconds by Foundation (`.9996` is `.999`); here it is kept in full
   (as an `f64`), so a reading can differ by under a millisecond.
 - Both refuse second 60, `.` with no digits, lowercase `t` and a space for `T`.
+
+## Where the rules differ from cl_audit's Swift
+
+The rules are the Swift reader's, checked against it on synthetic input. These are the places a
+result can differ, each on purpose:
+
+- **ISO dates keep their full fraction.** Foundation cuts a fractional second to milliseconds
+  (`.9996` is `.999`); `time::parse_iso` keeps it whole (as an `f64`), so a time can differ from
+  the Swift's by under a millisecond. Times then go through JSON as written
+  (`serde_json`'s `float_roundtrip`): `1800000000.123456` comes back as the same `f64`.
+- **ISO dates are strict** (`T24:00:00Z`, `2027-02-29`, `GMT`, a lowercase `z`, a one-digit month
+  are refused): the list is under "ISO dates" above.
+- **A boolean is not a number.** Swift's `as? NSNumber` takes `true` for 1 and `false` for 0; here
+  a number is a JSON number only (`json::num`), so `"amount_minor": true`, `"decimal_places":
+  true` or a percent of `true` read as absent. (A flag in a status group or a `spend.enabled` is
+  still read the way `NSNumber.boolValue` does, as cl_audit did.)
+- **The e-mail search order is fixed.** Swift's search goes through a dictionary in no stable
+  order; `usage::email` looks at `account.email_address`, then `account.email`, then searches the
+  reply in key order.
+- **A credit's amounts are exact decimals**, not `Double`s: `6.4` is `6.4`, and an amount past
+  what an `i128` or 30 places can hold (Swift's `Double` would hold it) is unknown, as is one
+  whose exponent is outside -18 to 18; the currency of such a money object is then not taken
+  either (Swift would have both).
+- **Credits' currency** follows the Swift otherwise: a money object's currency counts only with
+  its amount, `used` before `limit`/`cap`, then `extra_usage`'s; `extra_usage` gives one only
+  when it gives an amount.
+- **`clean_line`** is the Swift's (Cc and Cf, 120 grapheme clusters); the Cf table is Unicode
+  15.1's where Swift uses the operating system's.
 
 ## The reader port
 
