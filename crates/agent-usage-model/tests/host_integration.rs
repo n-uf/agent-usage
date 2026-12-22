@@ -510,6 +510,99 @@ fn a_timing_that_is_not_one_is_refused_by_name() {
     assert!(host::eval("reader.new", &json!({"timing": {}})).is_err());
 }
 
+// -- when the sign-in is read again ------------------------------------------------------------
+
+fn needs_read(reader: &Value, at: f64) -> bool {
+    host::eval(
+        "reader.needs_sign_in_read",
+        &json!({"reader": reader, "now": at}),
+    )
+    .unwrap()["needsSignInRead"]
+        .as_bool()
+        .unwrap()
+}
+
+#[test]
+fn the_sign_in_is_read_again_by_the_readers_rule() {
+    let fresh = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    // none kept yet: read at once
+    assert!(needs_read(&fresh, NOW));
+    let ticked = step(
+        &fresh,
+        json!({"event": "tick", "now": NOW, "statusLine": null, "folderThere": true}),
+    );
+    let read = |kind: Value, at: f64| {
+        step(
+            &ticked["reader"],
+            json!({"event": "signInRead", "generation": 0, "now": at, "read": kind}),
+        )["reader"]
+            .clone()
+    };
+
+    // a usable token: not until it is about to lapse (`expiresSoon`, 60 s)
+    let token = read(
+        json!({"kind": "token", "key": "k1", "expiresAt": NOW + 3600.0, "plan": null}),
+        NOW,
+    );
+    assert!(!needs_read(&token, NOW + 1.0));
+    assert!(!needs_read(&token, NOW + 3539.0));
+    assert!(needs_read(&token, NOW + 3541.0));
+    // a token with no expiry never lapses
+    let forever = read(
+        json!({"kind": "token", "key": "k1", "expiresAt": null, "plan": null}),
+        NOW,
+    );
+    assert!(!needs_read(&forever, NOW + 86_400.0 * 365.0));
+    // one that lapses within a minute is not usable: read again after `keptSignInRetry` (10 min)
+    let lapsing = read(
+        json!({"kind": "token", "key": "k1", "expiresAt": NOW + 30.0, "plan": null}),
+        NOW,
+    );
+    assert!(!needs_read(&lapsing, NOW + 599.0));
+    assert!(needs_read(&lapsing, NOW + 600.0));
+    // one the endpoint refused: the same wait
+    let refused = step(
+        &token,
+        json!({"event": "usageFailed", "failure": "signInRejected", "asked": NOW,
+               "generation": 0, "now": NOW + 1.0, "key": "k1"}),
+    )["reader"]
+        .clone();
+    assert!(!needs_read(&refused, NOW + 599.0));
+    assert!(needs_read(&refused, NOW + 600.0));
+    // a read that was denied waits `keptSignInRetry`; one not found or unreadable `signInRetry`
+    let denied = read(json!({"kind": "denied"}), NOW);
+    assert!(!needs_read(&denied, NOW + 599.0));
+    assert!(needs_read(&denied, NOW + 600.0));
+    for kind in ["notFound", "unreadable"] {
+        let r = read(json!({"kind": kind}), NOW);
+        assert!(!needs_read(&r, NOW + 59.0), "{kind}");
+        assert!(needs_read(&r, NOW + 60.0), "{kind}");
+    }
+    // a refresh asked for forces it, whatever the schedule
+    let forced = step(&token, json!({"event": "refreshRequested"}))["reader"].clone();
+    assert!(needs_read(&forced, NOW + 1.0));
+    // the intervals of the reader are the ones used
+    let quick = host::eval(
+        "reader.new",
+        &json!({"firstFetch": NOW, "timing": {"signInRetry": 5}}),
+    )
+    .unwrap();
+    let quick = step(
+        &quick["reader"],
+        json!({"event": "tick", "now": NOW, "statusLine": null, "folderThere": true}),
+    );
+    let quick = step(
+        &quick["reader"],
+        json!({"event": "signInRead", "generation": 0, "now": NOW, "read": {"kind": "notFound"}}),
+    );
+    assert!(!needs_read(&quick["reader"], NOW + 4.0));
+    assert!(needs_read(&quick["reader"], NOW + 5.0));
+
+    // `now` and `reader` are required
+    assert!(host::eval("reader.needs_sign_in_read", &json!({"reader": fresh})).is_err());
+    assert!(host::eval("reader.needs_sign_in_read", &json!({"now": NOW})).is_err());
+}
+
 // -- the renew rules ----------------------------------------------------------------------------
 
 #[test]

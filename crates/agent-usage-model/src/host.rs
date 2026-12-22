@@ -42,6 +42,7 @@ pub const OPS: &[&str] = &[
     "reader.handle",
     "reader.resume",
     "reader.view",
+    "reader.needs_sign_in_read",
     "reader.renews_in",
     "reader.may_renew_by_itself",
     "limit.current",
@@ -68,6 +69,7 @@ pub fn eval(op: &str, input: &Value) -> Result<Value, Error> {
         "reader.handle" => reader_handle(i),
         "reader.resume" => reader_resume(i),
         "reader.view" => reader_view(i),
+        "reader.needs_sign_in_read" => reader_needs_sign_in_read(i),
         "reader.renews_in" => reader_renews_in(i),
         "reader.may_renew_by_itself" => reader_may_renew(i),
         other => ops::dispatch(other, input, Mode::Host)
@@ -375,6 +377,18 @@ fn reader_resume(i: &Obj) -> Result<Value, Error> {
 fn reader_view(i: &Obj) -> Result<Value, Error> {
     let now = num(i.get("now")).ok_or_else(|| bad("\"now\" (seconds since 1970) is required"))?;
     Ok(reader_of(i)?.view(now))
+}
+
+/// `reader.needs_sign_in_read`: `reader` and `now`. Answers `{needsSignInRead}`: the kept sign-in
+/// is to be read again at `now`, which is so when a read was forced (a refresh asked for), or when
+/// the kept sign-in is not usable (none, rejected, or lapsing within `expiresSoon`) and the last
+/// read was `signInRetry` ago (one not found or in an unknown form), `keptSignInRetry` ago (any
+/// other) or, with none kept, at once. The rule the reader's tick applies itself; a host asks it
+/// to schedule and in tests.
+fn reader_needs_sign_in_read(i: &Obj) -> Result<Value, Error> {
+    let now = num(i.get("now")).ok_or_else(|| bad("\"now\" (seconds since 1970) is required"))?;
+    let h = reader_of(i)?;
+    Ok(json!({ "needsSignInRead": h.machine().needs_sign_in_read(now) }))
 }
 
 /// `reader.renews_in`: `reader` and `folder` (the seat the folder is signed in to now:

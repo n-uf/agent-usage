@@ -56,6 +56,12 @@ Host operations: the contract's 21 shared ones (all but `reader.script`) plus
   `reader` is the next snapshot; keep it as text between calls.
 - `reader.view {reader, now}` answers the view below.
 - `reader.resume {reader}` answers `{reader, state}`: the snapshot after a restart (below).
+- `reader.needs_sign_in_read {reader, now}` answers `{needsSignInRead}`: the kept sign-in is to
+  be read again at `now`. True when a read was forced (a refresh was asked for), or the kept
+  sign-in is not usable (none kept, rejected by the endpoint, or lapsing within `expiresSoon`)
+  and the last read was long enough ago: at once with none kept, `signInRetry` ago for one that
+  was not found or was in an unknown form, `keptSignInRetry` ago for any other. It is the rule
+  the reader's own tick applies, for a host that schedules around it and for tests.
 - `reader.renews_in {reader, folder}` answers `{renewsIn}`: a renewal may run in the folder as
   it is now. `folder` is the seat the folder is signed in to (`{account, organization, email}`)
   or `null`; true for a profile linked to no account, or to the folder's own.
