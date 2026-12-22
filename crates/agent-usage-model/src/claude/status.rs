@@ -143,22 +143,45 @@ fn worst(levels: &[Level]) -> Level {
         .unwrap_or(Level::Unknown)
 }
 
-/// A control character, a line or paragraph separator, or an invisible format character
-/// (Unicode category Cf: zero-width space and joiners, direction marks and overrides, word
-/// joiner and invisible operators, the byte order mark): text from outside must not carry any
-/// of them onto a line that is drawn.
+/// Every character of the Unicode category Cf (format: soft hyphen, the Arabic number signs,
+/// zero-width space and joiners, direction marks and overrides, word joiner and invisible
+/// operators, the byte order mark, interlinear annotation, the shorthand and musical format
+/// controls, the tag characters). As Swift's `CharacterSet.controlCharacters` (Cc and Cf) has
+/// them. A dependency-free table, from the Unicode Character Database **15.1** (Unicode 16.0
+/// added no Cf character); a Cf character a later Unicode adds has to be added here, and the
+/// test `the_format_table_is_the_unicode_category_cf` lists what is expected.
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61C}'
+            | '\u{6DD}'
+            | '\u{70F}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8E2}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
+}
+
+/// A control character (Cc), a line or paragraph separator, or an invisible format character
+/// (Cf, see [`is_format_char`]): text from outside must not carry any of them onto a line that
+/// is drawn. Swift's `CharacterSet.controlCharacters` and `.newlines`, together.
 fn is_unsafe_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{2028}'
-                | '\u{2029}'
-                | '\u{85}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{FEFF}'
-        )
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_format_char(c)
 }
 
 /// Text from outside, made safe to draw on one line: control and invisible format characters
@@ -439,6 +462,94 @@ mod tests {
         assert_eq!(clean_line("\u{200B}\u{FEFF}", 80), None);
         // an ordinary non-ASCII letter is left alone
         assert_eq!(clean_line("Dégradé", 80).as_deref(), Some("Dégradé"));
+    }
+
+    /// Unicode 15.1's category Cf, as ranges (checked against the Unicode Character Database).
+    const CF: &[(u32, u32)] = &[
+        (0xAD, 0xAD),
+        (0x600, 0x605),
+        (0x61C, 0x61C),
+        (0x6DD, 0x6DD),
+        (0x70F, 0x70F),
+        (0x890, 0x891),
+        (0x8E2, 0x8E2),
+        (0x180E, 0x180E),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x2064),
+        (0x2066, 0x206F),
+        (0xFEFF, 0xFEFF),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0001, 0xE0001),
+        (0xE0020, 0xE007F),
+    ];
+
+    #[test]
+    fn the_format_table_is_the_unicode_category_cf() {
+        // every one of the 170 characters is replaced, and no other character is
+        let mut count = 0;
+        for c in (0..=0x10FFFF).filter_map(char::from_u32) {
+            let cf = CF.iter().any(|&(a, b)| (a..=b).contains(&(c as u32)));
+            assert_eq!(is_format_char(c), cf, "U+{:04X}", c as u32);
+            count += usize::from(cf);
+        }
+        assert_eq!(count, 170);
+        // the ends of each range and the characters beside it, through the cleaning
+        for &(a, b) in CF {
+            for edge in [a, b] {
+                let c = char::from_u32(edge).unwrap();
+                assert_eq!(clean_line(&format!("x{c}y"), 80).as_deref(), Some("x y"));
+            }
+            for outside in [a - 1, b + 1] {
+                if CF.iter().any(|&(x, y)| (x..=y).contains(&outside)) {
+                    continue;
+                }
+                let Some(c) = char::from_u32(outside) else {
+                    continue;
+                };
+                if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+                    continue;
+                }
+                assert_eq!(
+                    clean_line(&format!("x{c}y"), 80).as_deref(),
+                    Some(format!("x{c}y").as_str()),
+                    "U+{outside:04X} is no format character"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn format_characters_are_spaces_like_swifts_control_characters() {
+        // the soft hyphen, the Arabic number sign, the isolates, the tag characters, the
+        // musical and Egyptian format controls: one space each, runs of them one space
+        assert_eq!(
+            clean_line("soft\u{AD}hyphen", 80).as_deref(),
+            Some("soft hyphen")
+        );
+        assert_eq!(
+            clean_line(
+                "a\u{600}b\u{2066}c\u{2069}d\u{E0041}\u{E007F}e\u{1D173}f\u{13430}g",
+                80
+            )
+            .as_deref(),
+            Some("a b c d e f g")
+        );
+        // and the separators and controls Swift's newlines and control sets have
+        assert_eq!(
+            clean_line("a\u{2028}b\u{2029}c\u{85}d\te\u{7F}f\0g", 80).as_deref(),
+            Some("a b c d e f g")
+        );
+        // a no-break space, a thin space and a variation selector are not controls
+        assert_eq!(
+            clean_line("a\u{A0}b\u{2009}c\u{FE0F}", 80).as_deref(),
+            Some("a\u{A0}b\u{2009}c\u{FE0F}")
+        );
     }
 
     fn feed(group: serde_json::Value) -> serde_json::Value {
