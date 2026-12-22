@@ -312,7 +312,7 @@ fn an_old_entry_is_read_again_and_a_refresh_asked_for_skips_a_young_one() {
     let (mut a, mut b, _c, _d) = pair(None);
     a.driver.tick(None, true);
     a.clock.advance(10.0);
-    b.driver.handle(Event::RefreshRequested);
+    b.driver.handle(Event::RefreshRequested {});
     b.driver.tick(None, true);
     assert_eq!(
         b.transport.count("usage"),
@@ -627,7 +627,7 @@ fn a_busy_or_failed_read_keeps_the_numbers_and_the_time_of_the_entry_before_it()
     a.driver.tick(None, true);
     a.clock.advance(70.0);
     a.transport.reply("usage", 500, "");
-    a.driver.handle(Event::RefreshRequested);
+    a.driver.handle(Event::RefreshRequested {});
     a.driver.tick(None, true);
     let e = cache.read("acct-1/org-1", NOW + 70.0).unwrap();
     assert_eq!(e.record.state, "failed(\"HTTP 500\")");

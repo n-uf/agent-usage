@@ -203,6 +203,10 @@ they are stay.
   whole record absent (`record.decode` answers `null`).
 - `Action::PlanResetRead` is now a struct variant `PlanResetRead { at: Option<Epoch> }` (a
   newtype around an `Option` cannot be internally tagged). Breaking for a Rust caller.
+- The events and sign-ins without fields are struct variants too (`Event::ReadNow {}`,
+  `RefreshRequested {}`, `Written {}`, `Stop {}`; `SignInRead::NotFound {}`, `Denied {}`,
+  `Unreadable {}`): as unit variants they took any member unread. Their JSON is the same.
+  Breaking for a Rust caller.
 - `Timing::new(poll, endpoint_source: Source)` takes a `Source`, not a string.
 - Public enums are `#[non_exhaustive]`; match with a `_` arm.
 

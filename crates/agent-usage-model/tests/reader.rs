@@ -359,7 +359,7 @@ fn a_first_read_holds_the_reading_until_its_account_is_known() {
         out == [Action::FetchUsage(req("k1", 0, at(301.0))), Action::Save],
         format!("the next read asks with the kept sign-in, no lookup again: {out:?}")
     );
-    m.handle(Event::Written);
+    m.handle(Event::Written {});
     check!(!m.rewrite_due(), "written: no rewrite due");
 }
 
@@ -791,7 +791,7 @@ fn the_second_channel_answers_for_a_moved_account_or_folder_are_dropped() {
     );
     // a stopped reader asks nobody
     let mut stopped = claude_ask();
-    stopped.handle(Event::Stop);
+    stopped.handle(Event::Stop {});
     check!(
         failed(&mut stopped, Failure::RateLimited, T0, 0, t1) == [] && !stopped.in_flight(),
         "stopped: nothing asked"
@@ -840,7 +840,7 @@ fn the_machine_between_the_ask_and_its_answer() {
     let mut st = claude_ask();
     failed(&mut st, Failure::RateLimited, T0, 0, t1);
     check!(
-        st.handle(Event::Stop) == [Action::PlanResetRead { at: None }] && st.stopped(),
+        st.handle(Event::Stop {}) == [Action::PlanResetRead { at: None }] && st.stopped(),
         "(stopped while Claude Code is asked)"
     );
     check!(
@@ -861,7 +861,7 @@ fn the_machine_between_the_ask_and_its_answer() {
 
     let mut rf2 = claude_ask();
     failed(&mut rf2, Failure::RateLimited, T0, 0, t1);
-    rf2.handle(Event::RefreshRequested);
+    rf2.handle(Event::RefreshRequested {});
     let during = tick(&mut rf2, t1 + 1.0);
     check!(
         !has(&during, is_fetch)
@@ -1480,13 +1480,13 @@ fn a_newer_status_line_is_taken_with_the_model_limits_and_no_account() {
 #[test]
 fn refresh_now_and_a_stopped_reader() {
     let mut rf = machine();
-    rf.handle(Event::RefreshRequested);
+    rf.handle(Event::RefreshRequested {});
     check!(
         rf.rewrite_due() && rf.force_login_read() && rf.next_fetch() == DISTANT_PAST,
         "Refresh now: read now, the sign-in again, the record rewritten"
     );
     check!(
-        rf.handle(Event::Stop) == [Action::PlanResetRead { at: None }]
+        rf.handle(Event::Stop {}) == [Action::PlanResetRead { at: None }]
             && tick(&mut rf, T0) == []
             && rf.reset_read_at(T0).is_none(),
         "stopped: nothing more"
@@ -1921,7 +1921,7 @@ fn while_there_is_no_plan_only_the_profile_is_looked_at_once_an_hour() {
         "a look that failed: no plan stays, tried again in five minutes"
     );
     // Refresh now looks at once (it reads the sign-in again first, then only the profile is asked)
-    np.handle(Event::RefreshRequested);
+    np.handle(Event::RefreshRequested {});
     let refresh_tick = tick(&mut np, at2 + 10.0);
     check!(
         np.next_plan_check() != DISTANT_PAST
@@ -1937,7 +1937,7 @@ fn while_there_is_no_plan_only_the_profile_is_looked_at_once_an_hour() {
     );
     np.handle(looked(Some(facts(PlanVerdict::None)), at2 + 12.0));
     // a plan again: normal reads at once
-    np.handle(Event::Written);
+    np.handle(Event::Written {});
     let back_at = at2 + 20.0;
     let back = np.handle(looked(Some(facts(PlanVerdict::Paid)), back_at));
     check!(
@@ -2061,7 +2061,7 @@ fn a_saved_no_plan_is_adopted_and_looked_at_again_at_once() {
         "k1",
         0,
     ));
-    known.handle(Event::RefreshRequested);
+    known.handle(Event::RefreshRequested {});
     tick(&mut known, at(10.0));
     let known_ask = sign_in(&mut known, token(), 0, at(10.0));
     check!(
@@ -2166,8 +2166,8 @@ fn a_status_line_after_the_first_day_ends_no_plan_an_older_one_does_not() {
 #[test]
 fn refresh_a_changed_record_and_a_renewal_look_at_the_plan_at_once() {
     let events: Vec<(&str, Event)> = vec![
-        ("Refresh now", Event::RefreshRequested),
-        ("read now", Event::ReadNow),
+        ("Refresh now", Event::RefreshRequested {}),
+        ("read now", Event::ReadNow {}),
         (
             "a changed sign-in record",
             Event::SignInRecordChanged {

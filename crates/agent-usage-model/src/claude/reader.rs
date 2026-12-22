@@ -262,7 +262,8 @@ pub struct Request {
 
 /// What happened. In JSON an event is an object whose `event` member names it (`tick`,
 /// `signInRead`, `usageAnswer`...) and whose other members are the variant's fields in
-/// camelCase; a time is seconds since 1970.
+/// camelCase; a time is seconds since 1970. An event without fields is written `ReadNow {}`,
+/// not `ReadNow`, so that it too refuses a member it does not have (as on [`SignInRead`]).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(
@@ -301,9 +302,9 @@ pub enum Event {
         now: Epoch,
     },
     /// Read at the next tick, whatever the schedule.
-    ReadNow,
+    ReadNow {},
     /// Refresh now: read the sign-in again and fetch now, and write the record.
-    RefreshRequested,
+    RefreshRequested {},
     /// What was saved last, adopted at the start.
     Adopt {
         usage: Usage,
@@ -392,9 +393,9 @@ pub enum Event {
         generation: u32,
     },
     /// The record was written.
-    Written,
+    Written {},
     /// The profile was removed: nothing more is read or saved.
-    Stop,
+    Stop {},
 }
 
 /// What the host must do, in the order given.
@@ -1027,12 +1028,12 @@ impl ReaderMachine {
                 self.sign_in_changed_at = Some(now);
                 vec![Action::ForgetSignIn]
             }
-            Event::ReadNow => {
+            Event::ReadNow {} => {
                 self.next_fetch = DISTANT_PAST;
                 self.next_plan_check = DISTANT_PAST;
                 vec![]
             }
-            Event::RefreshRequested => {
+            Event::RefreshRequested {} => {
                 self.next_fetch = DISTANT_PAST;
                 self.force_login_read = true;
                 self.rewrite_due = true;
@@ -1205,11 +1206,11 @@ impl ReaderMachine {
                 self.force_login_read = true;
                 vec![Action::Tick]
             }
-            Event::Written => {
+            Event::Written {} => {
                 self.rewrite_due = false;
                 vec![]
             }
-            Event::Stop => {
+            Event::Stop {} => {
                 self.stopped = true;
                 vec![Action::PlanResetRead { at: None }]
             }

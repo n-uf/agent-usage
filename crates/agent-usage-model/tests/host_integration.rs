@@ -617,6 +617,28 @@ fn every_kind_of_sign_in_refuses_a_token_and_keeps_its_form() {
     }
 }
 
+#[test]
+fn an_event_without_fields_refuses_a_token_and_keeps_its_form() {
+    let r = new_reader(json!({"account": "acct-1", "organization": "org-1"}));
+    for name in ["readNow", "refreshRequested", "written", "stop"] {
+        // the bare form, as a host sends it, is taken and written again byte for byte
+        let text = format!(r#"{{"event":"{name}"}}"#);
+        let event: Value = serde_json::from_str(&text).unwrap();
+        let read = host::event_from_json(&event).expect(name);
+        assert_eq!(serde_json::to_string(&read).unwrap(), text);
+        let after = step(&r, event.clone())["reader"].clone();
+        let restored = ReaderHandle::restore(&after).unwrap();
+        assert_eq!(restored.snapshot(), after, "{name}");
+
+        let mut stray = event;
+        stray["token"] = json!("sk-sample-secret");
+        let why = host::eval("reader.handle", &json!({"reader": r, "event": stray}))
+            .expect_err(name)
+            .to_string();
+        assert!(why.contains("unknown field `token`"), "{name}: {why}");
+    }
+}
+
 // -- the reader's intervals -------------------------------------------------------------------
 
 fn timing_of_new(config: Value) -> Result<Value, Error> {

@@ -222,7 +222,7 @@ impl Driver {
     /// done (up to the request timeouts, and the fallback's, when it is configured): call it
     /// off the host's UI thread.
     pub fn handle(&mut self, event: Event) -> Vec<Action> {
-        if matches!(event, Event::RefreshRequested) {
+        if matches!(event, Event::RefreshRequested {}) {
             self.force_fresh = true;
         }
         let mut queue = VecDeque::from([event]);
