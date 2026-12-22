@@ -369,6 +369,75 @@ fn profile_parse_names_the_organisation() {
     assert_eq!(out["organizationName"], Value::Null);
 }
 
+#[test]
+fn profile_parse_names_the_members_of_the_reply_and_never_their_values() {
+    let reply = json!({"account": {"uuid": "secret-acct", "email_address": "ann@example.com",
+                                   "has_claude_max": true, "full_name": "Ann Example"},
+                       "organization": {"uuid": "secret-org", "name": "Side Lab",
+                                        "organization_type": "claude_max"}});
+    let out = host::eval("profile.parse", &json!({"body": reply})).unwrap();
+    // sorted, in byte order
+    assert_eq!(
+        out["accountKeys"],
+        json!(["email_address", "full_name", "has_claude_max", "uuid"])
+    );
+    assert_eq!(
+        out["organizationKeys"],
+        json!(["name", "organization_type", "uuid"])
+    );
+    // (the ids and the address are answered as their own members; the arrays hold names only)
+    let keys = format!("{}{}", out["accountKeys"], out["organizationKeys"]);
+    for value in [
+        "secret-acct",
+        "secret-org",
+        "Ann Example",
+        "ann@example.com",
+    ] {
+        assert!(!keys.contains(value), "{value} leaked into the key names");
+    }
+    assert_eq!(out["accountId"], "secret-acct");
+
+    // a member that is missing, null, or not an object has no names
+    for body in [
+        json!({}),
+        json!({"account": null, "organization": "none"}),
+        json!({"account": [1, 2], "organization": 7}),
+        json!({"account": {}, "organization": {}}),
+    ] {
+        let out = host::eval("profile.parse", &json!({"body": body})).unwrap();
+        assert_eq!(out["accountKeys"], json!([]), "{body}");
+        assert_eq!(out["organizationKeys"], json!([]), "{body}");
+    }
+    // a body that is not an object (text that is not JSON, an array) has none either
+    let out = host::eval("profile.parse", &json!({"bodyText": "not json"})).unwrap();
+    assert_eq!(out["accountKeys"], json!([]));
+    assert_eq!(out["organizationKeys"], json!([]));
+    let out = host::eval("profile.parse", &json!({"body": [1]})).unwrap();
+    assert_eq!(out["organizationKeys"], json!([]));
+    // no body at all answers null, as before
+    assert_eq!(
+        host::eval("profile.parse", &json!({})).unwrap(),
+        Value::Null
+    );
+    // the key names are unicode-safe and sorted by code point
+    let out = host::eval(
+        "profile.parse",
+        &json!({"body": {"account": {"b": 1, "B": 2, "é": 3, "a": 4}}}),
+    )
+    .unwrap();
+    assert_eq!(out["accountKeys"], json!(["B", "a", "b", "é"]));
+}
+
+#[test]
+fn the_contracts_profile_parse_does_not_carry_the_key_names() {
+    let out = agent_usage_model::contract::eval(
+        "profile.parse",
+        &json!({"body": {"account": {"uuid": "a"}, "organization": {"uuid": "o"}}}),
+    )
+    .unwrap();
+    assert!(out.get("accountKeys").is_none() && out.get("organizationKeys").is_none());
+}
+
 // -- restarting -----------------------------------------------------------------------------------
 
 #[test]

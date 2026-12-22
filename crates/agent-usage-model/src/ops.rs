@@ -11,7 +11,7 @@
 //! Money in the output is a JSON number (the contract's "whole units") and, beside it, the
 //! exact decimal as text (`usedDecimal`, `capDecimal`) for callers that must not use floats.
 
-use crate::claude::plan::{PlanFacts, PlanSize};
+use crate::claude::plan::{self, PlanFacts, PlanSize};
 use crate::claude::reader::{Belongs, Clue, ReaderMachine, Timing};
 use crate::claude::status::{self, ClaudeStatus};
 use crate::claude::usage;
@@ -42,7 +42,7 @@ pub(crate) fn dispatch(op: &str, input: &Value, mode: Mode) -> Option<Result<Val
     Some(match op {
         "usage.parse" => op_usage_parse(i, mode),
         "usage.claude_code" => op_usage_claude_code(i, mode),
-        "profile.parse" => Ok(op_profile_parse(i)),
+        "profile.parse" => Ok(op_profile_parse(i, mode)),
         "plan.size" => Ok(op_plan_size(i)),
         "seat.key" => Ok(Value::from(identity::seat_key(
             json::string(i.get("account")).unwrap_or(""),
@@ -233,7 +233,10 @@ fn op_usage_claude_code(i: &Obj, mode: Mode) -> Result<Value, Error> {
     }))
 }
 
-fn op_profile_parse(i: &Obj) -> Value {
+/// `profile.parse`. A host's call also answers `accountKeys` and `organizationKeys`: the sorted
+/// member names of the reply's `account` and `organization` objects (names only; empty when the
+/// member is missing or not an object). The contract's call answers its own members only.
+fn op_profile_parse(i: &Obj, mode: Mode) -> Value {
     let Some(b) = body(i, "body") else {
         return Value::Null;
     };
@@ -250,13 +253,19 @@ fn op_profile_parse(i: &Obj) -> Value {
             "verdict": verdict,
         })
     });
-    json!({
+    let mut out = json!({
         "plan": plan,
         "accountId": json::opt(usage::account_id(&b)),
         "organizationId": json::opt(usage::organization_id(&b)),
         "organizationName": json::opt(usage::organization_name(&b)),
         "email": json::opt(usage::email(&b)),
-    })
+    });
+    if let (Mode::Host, Value::Object(m)) = (mode, &mut out) {
+        let (account, organization) = plan::reply_key_names(&b).unwrap_or_default();
+        m.insert("accountKeys".into(), json!(account));
+        m.insert("organizationKeys".into(), json!(organization));
+    }
+    out
 }
 
 fn op_plan_size(i: &Obj) -> Value {

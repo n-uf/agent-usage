@@ -105,6 +105,22 @@ impl PlanFacts {
     }
 }
 
+/// The member names of a profile reply's `account` and `organization` objects, each sorted
+/// (byte order of the UTF-8 names, which is code point order). Names only, never values: for a
+/// log line that says what shape the reply had. A member that is not an object, or is missing,
+/// has no names; `None` when the reply is not a JSON object.
+pub fn reply_key_names(reply: &Value) -> Option<(Vec<String>, Vec<String>)> {
+    let r = reply.as_object()?;
+    let names = |v: Option<&Value>| {
+        let mut k: Vec<String> = json::obj(v)
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
+        k.sort();
+        k
+    };
+    Some((names(r.get("account")), names(r.get("organization"))))
+}
+
 /// What a plan record says about its size: name, kind and usage tiers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanSize {

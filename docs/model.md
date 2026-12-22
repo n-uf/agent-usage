@@ -70,7 +70,10 @@ In a host's call, `usage.parse` answers its contract members **and** a `reading`
 `credits` with exact decimal text, `noFiveHour`). That object goes unchanged as `usage` of a
 `usageAnswer` event, resets and credits included. (The contract's call answers only the
 contract's members.) `profile.parse` also answers `organizationName` (trimmed; `null` when
-absent or empty). `pace.compute` in a host's call refuses a snapshot without `at`.
+absent or empty), `accountKeys` and `organizationKeys`: the sorted member names (byte order) of
+the reply's `account` and `organization` objects, names only and never values, so that a host
+can log what shape the reply had; `[]` when the member is missing or not an object. (The
+contract's call answers neither.) `pace.compute` in a host's call refuses a snapshot without `at`.
 
 ### Events
 
