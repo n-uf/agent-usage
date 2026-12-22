@@ -3,6 +3,7 @@
  * for a bad call. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "agent_usage.h"
@@ -99,6 +100,18 @@ int main(void) {
     CHECK(again != NULL && err == NULL, "au_reader_restore");
     char *snap2 = au_reader_snapshot(again);
     CHECK(snap && snap2 && strcmp(snap, snap2) == 0, "a restored reader has the same state");
+    /* the operations on a reader's snapshot, through au_eval */
+    char *op_in = malloc(strlen(snap) + 64);
+    CHECK(op_in != NULL, "malloc");
+    sprintf(op_in, "{\"now\": 1800000001, \"reader\": %s}", snap);
+    r = au_eval("reader.needs_sign_in_read", op_in);
+    CHECK(r && strstr(r, "\"needsSignInRead\":") != NULL, "reader.needs_sign_in_read answers");
+    au_free(r);
+    r = au_eval("reader.inspect", op_in);
+    CHECK(r && strstr(r, "\"forceLoginRead\":false") != NULL && strstr(r, "\"ownerByKey\":{}") != NULL,
+          "reader.inspect answers the inner fields");
+    au_free(r);
+    free(op_in);
     au_free(snap);
     au_free(snap2);
     au_reader_free(again);
