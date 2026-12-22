@@ -169,28 +169,25 @@ fn lenient_flag(v: Option<&Value>) -> Option<bool> {
     }
 }
 
-/// An object's `{amount_minor, currency, exponent}`: the amount, when it can be one, and the
-/// currency the object names, which stays when the amount does not.
+/// An object's `{amount_minor, currency, exponent}`: a usable amount, and the currency the
+/// object names.
 struct Money {
-    amount: Option<Decimal>,
+    amount: Decimal,
     currency: Option<String>,
 }
 
 /// `{amount_minor, currency, exponent}` as whole units: `420` at exponent 2 is `4.20` (a
-/// missing exponent is 2). `None` when there is no such object. An amount that is not a number,
-/// or has an exponent out of range, is unknown (never zero), and the currency is still the
-/// object's (cl_audit drops both; the currency is a fact the reply gave).
+/// missing exponent is 2). `None` when there is no such object **or its amount is not usable**
+/// (no number, or an exponent out of range): then the currency it names is not taken either,
+/// as cl_audit's reader never did. Nothing is read as zero.
 fn money(v: Option<&Value>) -> Option<Money> {
     let d = json::obj(v)?;
-    let amount = match d.get("amount_minor") {
-        Some(Value::Number(minor)) => {
-            let exponent = json::num(d.get("exponent")).map_or(2, |x| x as i64);
-            Decimal::from_minor(minor, exponent)
-        }
-        _ => None,
+    let Some(Value::Number(minor)) = d.get("amount_minor") else {
+        return None;
     };
+    let exponent = json::num(d.get("exponent")).map_or(2, |x| x as i64);
     Some(Money {
-        amount,
+        amount: Decimal::from_minor(minor, exponent)?,
         currency: json::string(d.get("currency")).map(str::to_string),
     })
 }
@@ -203,15 +200,7 @@ pub fn credits(j: &Obj) -> Option<Credits> {
     if let Some(s) = json::obj(j.get("spend")) {
         let used = money(s.get("used"));
         // the cap is `limit`, or `cap` where `limit` gave no usable amount
-        let (limit, alt) = (money(s.get("limit")), money(s.get("cap")));
-        let usable = |m: &Option<Money>| m.as_ref().is_some_and(|m| m.amount.is_some());
-        let cap = if usable(&limit) {
-            limit
-        } else if usable(&alt) {
-            alt
-        } else {
-            limit.or(alt)
-        };
+        let cap = money(s.get("limit")).or_else(|| money(s.get("cap")));
         let currency = used
             .as_ref()
             .and_then(|u| u.currency.clone())
@@ -223,8 +212,8 @@ pub fn credits(j: &Obj) -> Option<Credits> {
             });
         return Some(Credits {
             enabled: lenient_flag(s.get("enabled")).unwrap_or(false),
-            used: used.and_then(|u| u.amount),
-            cap: cap.and_then(|c| c.amount),
+            used: used.map(|u| u.amount),
+            cap: cap.map(|c| c.amount),
             currency,
             out: json::string(s.get("disabled_reason")) == Some("out_of_credits") || reached_cap,
             spent_at: None,
@@ -417,33 +406,66 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_currency_stays_when_the_amount_is_unusable() {
-        let body = json!({
+    fn the_currency_is_taken_only_from_an_object_with_a_usable_amount() {
+        let credits = |body: Value| {
+            from_api(&body, 0.0, Source::Endpoint)
+                .unwrap()
+                .credits
+                .unwrap()
+        };
+        // an amount that is no number, or an exponent out of range: neither the amount nor the
+        // currency of that object (as cl_audit's reader had it)
+        let c = credits(json!({
             "five_hour": {"utilization": 1.0},
             "spend": {
                 "enabled": true,
                 "used": {"amount_minor": "420", "currency": "EUR"},
                 "limit": {"amount_minor": 5000, "currency": "EUR", "exponent": 99},
             },
-        });
-        let c = from_api(&body, 0.0, Source::Endpoint)
-            .unwrap()
-            .credits
-            .unwrap();
+        }));
         assert_eq!(c.used, None);
         assert_eq!(c.cap, None);
-        assert_eq!(c.currency.as_deref(), Some("EUR"));
-        // a usable amount beside an unusable one keeps both facts
-        let body = json!({
+        assert_eq!(c.currency, None);
+        // a usable amount beside an unusable one: the usable one's currency
+        let c = credits(json!({
             "five_hour": {"utilization": 1.0},
-            "spend": {"used": {"amount_minor": 420, "currency": "USD"}, "limit": {"currency": "USD"}},
-        });
-        let c = from_api(&body, 0.0, Source::Endpoint)
-            .unwrap()
-            .credits
-            .unwrap();
+            "spend": {"used": {"amount_minor": 420, "currency": "USD"},
+                      "limit": {"currency": "GBP"}},
+        }));
         assert_eq!(c.used.unwrap().to_string(), "4.20");
         assert_eq!(c.cap, None);
+        assert_eq!(c.currency.as_deref(), Some("USD"));
+        let c = credits(json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {"used": {"currency": "GBP"},
+                      "limit": {"amount_minor": 5000, "currency": "USD"}},
+        }));
+        assert_eq!(c.used, None);
+        assert_eq!(c.cap.unwrap().to_string(), "50.00");
+        assert_eq!(c.currency.as_deref(), Some("USD"));
+        // the unusable object's currency does not stand in for extra_usage's
+        let c = credits(json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {"enabled": false, "limit": {"exponent": 2, "currency": "USD"}},
+            "extra_usage": {"is_enabled": false, "decimal_places": 6, "used_credits": 0,
+                            "monthly_limit": null, "currency": "EUR"},
+        }));
+        assert_eq!(c.used.unwrap().to_string(), "0.000000");
+        assert_eq!(c.currency.as_deref(), Some("EUR"));
+        // no currency from anywhere: none
+        let c = credits(json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {"enabled": true, "used": {"currency": "USD"}, "limit": {"currency": "USD", "amount_minor": "x"}},
+        }));
+        assert_eq!(c.currency, None);
+        assert_eq!((c.used, c.cap), (None, None));
+        // a usable amount that names no currency has none (extra_usage's is the fallback)
+        let c = credits(json!({
+            "five_hour": {"utilization": 1.0},
+            "spend": {"used": {"amount_minor": 100}, "limit": {"currency": "USD"}},
+        }));
+        assert_eq!(c.currency, None);
+        assert_eq!(c.used.unwrap().to_string(), "1.00");
         // `cap` is used where `limit` has no amount
         let body = json!({
             "five_hour": {"utilization": 1.0},
