@@ -271,9 +271,12 @@ result can differ, each on purpose:
   what an `i128` or 30 places can hold (Swift's `Double` would hold it) is unknown, as is one
   whose exponent is outside -18 to 18; the currency of such a money object is then not taken
   either (Swift would have both).
-- **Credits' currency** follows the Swift otherwise: a money object's currency counts only with
-  its amount, `used` before `limit`/`cap`, then `extra_usage`'s; `extra_usage` gives one only
-  when it gives an amount.
+- **Credits' currency** follows the Swift otherwise: a money object's currency (`spend.used`,
+  `spend.limit` or `spend.cap`) counts only with that object's amount, `used` before
+  `limit`/`cap`. Where no money object gives one, `extra_usage.currency` is the last fallback,
+  taken as written whether or not `extra_usage` gives an amount, also when there is no `spend`
+  at all. The amounts `extra_usage` adds are another matter: they need it to name a currency,
+  and one that agrees with `spend`'s where `spend` named one.
 - **`clean_line`** is the Swift's (Cc and Cf, 120 grapheme clusters); the Cf table is Unicode
   15.1's where Swift uses the operating system's.
 
