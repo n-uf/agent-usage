@@ -107,14 +107,14 @@ sequenceDiagram
 ## Decisions
 
 - **Pure model, no I/O.** Time is an argument. This is what makes WASM, FFI and plain-data tests
-  possible, and it is enforced by what the crate depends on: `serde` (with its derive) and
-  `serde_json` only.
+  possible, and it is enforced by what the crate depends on: `serde` (with its derive),
+  `serde_json` and `unicode-segmentation` only.
 - **Exact money.** `Decimal` holds a 128-bit mantissa and a scale. Amounts are built from
   `amount_minor` and its exponent, or from `used_credits` with `decimal_places`, without a float.
   An exponent outside -18..18 makes the amount unknown. `eval` writes money as a JSON number
   (the contract requires numbers) and adds `usedDecimal` / `capDecimal` as exact text.
-- **Rust 1.80, two dependencies.** `serde` (derive) and `serde_json`; the ISO 8601 parser is
-  written in the crate.
+- **Rust 1.80, three dependencies.** `serde` (derive), `serde_json` and `unicode-segmentation`
+  (text is cut at grapheme clusters); the ISO 8601 parser is written in the crate.
 - **Strict where cl_audit is strict.** `record.decode` copies Swift's `JSONDecoder`: a known key
   of the wrong type makes the whole record absent. Elsewhere readers are tolerant, as in Swift.
 - **Machine state out, rules in.** The reader state machine returns actions
@@ -134,7 +134,8 @@ sequenceDiagram
 ## Stage 2: `agent-usage-collect`
 
 Everything that touches the network, a process or a file. Dependencies: `agent-usage-model`,
-`serde_json`, `libc` and (feature `http`, on by default) `ureq`. (Through the model, `serde` too.)
+`serde_json`, `libc` and (feature `http`, on by default) `ureq`. (Through the model, `serde` and
+`unicode-segmentation` too.)
 
 ### The boundary and the credential rule
 
