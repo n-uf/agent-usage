@@ -16,7 +16,14 @@ done
 
 # the header and the library declare and export the same functions
 declared="$(grep -oE '\bau_[a-z_]+\(' "$dist/agent_usage.h" | tr -d '(' | sort -u)"
-exported="$(nm -g "$dist/libagent_usage.a" 2>/dev/null | awk '$2=="T" && $3 ~ /^_au_/ {print substr($3,2)}' | sort -u)"
+# nm's output is taken into a variable first and its errors are shown, so a library nm cannot
+# read stops the script with a reason. `--no-llvm-bc` as in build-mac.sh: native symbol tables.
+nm_flags=()
+nm_help="$(nm --help 2>&1 || true)"
+case "$nm_help" in *--no-llvm-bc*) nm_flags=(--no-llvm-bc) ;; esac
+symbols="$(nm ${nm_flags[@]+"${nm_flags[@]}"} -g "$dist/libagent_usage.a")" ||
+    { echo "smoke: nm could not read the library" >&2; exit 1; }
+exported="$(awk '$2=="T" && $3 ~ /^_au_/ {print substr($3,2)}' <<<"$symbols" | sort -u)"
 if [ "$declared" != "$exported" ]; then
     echo "smoke: the header and the library disagree" >&2
     diff <(echo "$declared") <(echo "$exported") >&2 || true
