@@ -10,6 +10,7 @@
 
 use crate::limits::{is_full, LimitKind};
 use crate::time::Epoch;
+use std::cmp::Ordering;
 
 /// One good reading of a profile's two limits.
 #[derive(Clone, Debug, PartialEq)]
@@ -212,10 +213,13 @@ impl Verdict {
     }
 }
 
+const MARGIN: i8 = 10;
 /// Points apart that still count as on pace.
-pub const PACE_MARGIN: f64 = 10.0;
+pub const PACE_MARGIN: f64 = MARGIN as f64;
+/// [`PACE_SHOWN_FROM`] as a whole number.
+pub(crate) const SHOWN_FROM: i8 = 1;
 /// A window that has only just begun says nothing: the least share gone (percent).
-pub const PACE_SHOWN_FROM: f64 = 1.0;
+pub const PACE_SHOWN_FROM: f64 = SHOWN_FROM as f64;
 
 /// The pace of a limit at `used` percent with `elapsed` percent of its window gone: within ten
 /// points (ten itself too) it is on pace. `None` when there is nothing to say: a number that is
@@ -228,13 +232,23 @@ pub fn verdict(used: Option<f64>, elapsed: Option<f64>, stale: bool) -> Option<V
         return None;
     }
     let ahead_by = used - elapsed;
-    Some(if ahead_by > PACE_MARGIN {
+    // (two infinities have no difference: on pace)
+    Some(verdict_by(|points| {
+        let points = f64::from(points);
+        ahead_by.partial_cmp(&points).unwrap_or(Ordering::Equal)
+    }))
+}
+
+/// [`verdict`]'s rule for shares of any form: `ahead_by` says how the points that the use is ahead
+/// of the window (below zero: behind) stand against so many.
+pub(crate) fn verdict_by(ahead_by: impl Fn(i8) -> Ordering) -> Verdict {
+    if ahead_by(MARGIN).is_gt() {
         Verdict::Ahead
-    } else if ahead_by < -PACE_MARGIN {
+    } else if ahead_by(-MARGIN).is_lt() {
         Verdict::Spare
     } else {
         Verdict::OnPace
-    })
+    }
 }
 
 #[cfg(test)]

@@ -64,7 +64,19 @@ impl LimitKind {
 
 /// 100% as a person reads it (rounded half away from zero).
 pub fn is_full(p: Option<f64>) -> bool {
-    p.is_some_and(|x| x.round() >= 100.0)
+    p.is_some_and(|p| full_by(|tenths| reaches(p, tenths)))
+}
+
+/// Whether `p` percent is `tenths` tenths of a percent or more. Every threshold here is a float
+/// exactly.
+fn reaches(p: f64, tenths: u16) -> bool {
+    p >= f64::from(tenths) / 10.0
+}
+
+/// [`is_full`]'s rule for a share of any form: `reaches` says whether it is so many tenths of a
+/// percent or more. What rounds to 100 is 99.5 and up.
+pub(crate) fn full_by(reaches: impl Fn(u16) -> bool) -> bool {
+    reaches(995)
 }
 
 /// How full a limit is, the one rule every colour follows. Ordered: a fuller limit is never at a
@@ -99,18 +111,22 @@ impl Level {
 /// The level of a limit at `p` percent used; an old (`stale`) number has none.
 pub fn level(p: Option<f64>, stale: bool) -> Level {
     match p {
-        Some(p) if !stale && !p.is_nan() => {
-            if p.round() >= 95.0 {
-                Level::Crimson
-            } else if p >= 80.0 {
-                Level::Red
-            } else if p >= 50.0 {
-                Level::Amber
-            } else {
-                Level::Green
-            }
-        }
+        Some(p) if !stale && !p.is_nan() => level_by(|tenths| reaches(p, tenths)),
         _ => Level::None,
+    }
+}
+
+/// [`level`]'s rule for a share of any form: `reaches` says whether it is so many tenths of a
+/// percent or more. What rounds to 95 is 94.5 and up.
+pub(crate) fn level_by(reaches: impl Fn(u16) -> bool) -> Level {
+    if reaches(945) {
+        Level::Crimson
+    } else if reaches(800) {
+        Level::Red
+    } else if reaches(500) {
+        Level::Amber
+    } else {
+        Level::Green
     }
 }
 
@@ -137,37 +153,36 @@ pub fn blocker(
     weekly_resets: Option<Epoch>,
     now: Epoch,
 ) -> Option<FullLimit> {
-    let five = holding(five_hour, five_hour_resets, now);
-    let week = holding(weekly, weekly_resets, now);
-    match (five, week) {
-        (false, false) => None,
-        (true, false) => Some(FullLimit {
-            kind: LimitKind::FiveHour,
-            resets: five_hour_resets,
-            also_full: None,
-        }),
-        (false, true) => Some(FullLimit {
-            kind: LimitKind::Week,
-            resets: weekly_resets,
-            also_full: None,
-        }),
-        (true, true) => {
-            let five_later = five_hour_resets.unwrap_or(DISTANT_FUTURE)
-                > weekly_resets.unwrap_or(DISTANT_FUTURE);
-            Some(if five_later {
-                FullLimit {
-                    kind: LimitKind::FiveHour,
-                    resets: five_hour_resets,
-                    also_full: Some(LimitKind::Week),
-                }
-            } else {
-                FullLimit {
-                    kind: LimitKind::Week,
-                    resets: weekly_resets,
-                    also_full: Some(LimitKind::FiveHour),
-                }
-            })
+    let end = |p, resets: Option<Epoch>| {
+        holding(p, resets, now).then_some(resets.unwrap_or(DISTANT_FUTURE))
+    };
+    let (kind, also_full) =
+        last_to_reset(end(five_hour, five_hour_resets), end(weekly, weekly_resets))?;
+    let resets = match kind {
+        LimitKind::FiveHour => five_hour_resets,
+        LimitKind::Week => weekly_resets,
+    };
+    Some(FullLimit {
+        kind,
+        resets,
+        also_full,
+    })
+}
+
+/// [`blocker`]'s rule for a reset of any form: of the limits that hold a profile back, each given
+/// by its end, the one that ends last (a tie goes to the week), and the other when both do.
+pub(crate) fn last_to_reset<T: PartialOrd>(
+    five_hour: Option<T>,
+    weekly: Option<T>,
+) -> Option<(LimitKind, Option<LimitKind>)> {
+    match (five_hour, weekly) {
+        (None, None) => None,
+        (Some(_), None) => Some((LimitKind::FiveHour, None)),
+        (None, Some(_)) => Some((LimitKind::Week, None)),
+        (Some(five), Some(week)) if five > week => {
+            Some((LimitKind::FiveHour, Some(LimitKind::Week)))
         }
+        (Some(_), Some(_)) => Some((LimitKind::Week, Some(LimitKind::FiveHour))),
     }
 }
 

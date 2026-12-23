@@ -6,41 +6,155 @@
 //! meter they are applied to. All of it is a pure function of the selected windows and the time,
 //! so what the selection leaves out (a period that is over, an observation more than five seconds
 //! ahead) has no verdict either.
+//!
+//! Every comparison is of the exact quantities and of whole nanoseconds. A float is only what a
+//! result shows ([`WindowV2::percent_used`], [`WindowPace::elapsed`]) and decides nothing: 9.95 of
+//! 10 is 99.5 percent, and 99.4999999999999999 of 100 is not, though the nearest float is.
 
 use super::select::{Freshness, WindowView};
 use super::{words, Cadence, MeterState, Refusal, Timestamp, WindowV2};
-use crate::decimal::Decimal;
+use crate::decimal::{nearest_ratio, Decimal};
 use crate::limits::{self, LimitKind};
 use crate::pace;
 use serde_json::{json, Map, Value};
+use std::cmp::Ordering;
 
 pub use crate::limits::Level;
 pub use crate::pace::Verdict;
+
+/// How much of a meter's limit is used, as a share that is never worked out: only compared.
+#[derive(Clone, Copy)]
+struct Share {
+    /// What is used of the limit, or what is left of it. (Taking what is left from the limit
+    /// could need more digits than a [`Decimal`] has.)
+    part: Decimal,
+    left: bool,
+    /// Above zero.
+    limit: Decimal,
+}
+
+impl Share {
+    /// `None` when no limit or no use is known, or there is no cap.
+    fn of(w: &WindowV2) -> Option<Share> {
+        if w.unlimited || w.state == MeterState::Inapplicable {
+            return None;
+        }
+        let q = &w.quantities;
+        let hundred = Decimal::new(100, 0)?;
+        let percent = w.unit == "percent";
+        let limit = q.limit.or(percent.then_some(hundred))?;
+        let (part, left) = match (q.used, q.remaining) {
+            // nothing to use: all of it is used
+            _ if limit == Decimal::new(0, 0)? => {
+                return Some(Share {
+                    part: hundred,
+                    left: false,
+                    limit: hundred,
+                });
+            }
+            // (no record that is read has one)
+            _ if limit.is_negative() => return None,
+            (Some(used), _) => (used, false),
+            (None, Some(left)) => (left, true),
+            (None, None) => return None,
+        };
+        Some(Share { part, left, limit })
+    }
+
+    /// How the share stands against `num / den`, exactly. More left than the limit is no use. `den`
+    /// is above zero.
+    fn against(self, num: i128, den: i128) -> Ordering {
+        let part = |num| self.part.cmp_ratio(self.limit, num, den.unsigned_abs());
+        let used = if self.left {
+            part(den - num).reverse()
+        } else {
+            part(num)
+        };
+        match num {
+            ..=-1 => Ordering::Greater,
+            0 => used.max(Ordering::Equal),
+            1.. => used,
+        }
+    }
+
+    /// So many tenths of a percent, or more.
+    fn reaches(self, tenths: u16) -> bool {
+        self.against(i128::from(tenths), 1000).is_ge()
+    }
+
+    fn is_full(self) -> bool {
+        limits::full_by(|tenths| self.reaches(tenths))
+    }
+
+    /// In percent, as a float. For showing.
+    fn percent(self) -> f64 {
+        let used = if self.left {
+            self.limit.checked_sub(self.part)
+        } else {
+            Some(self.part)
+        };
+        let p = match used {
+            Some(used) => used.percent_of(self.limit),
+            None => 100.0 - self.part.percent_of(self.limit),
+        };
+        p.max(0.0)
+    }
+}
 
 impl WindowV2 {
     /// How much of the limit is used, in percent, whatever the unit; past the limit it is over
     /// 100. A limit of zero leaves nothing to use: 100. `None` when no limit or no use is known,
     /// or there is no cap.
+    ///
+    /// A number to show. It is rounded to a float, so whether the limit is full, its level and its
+    /// pace are not to be worked out from it: the result has them, from the exact quantities.
     pub fn percent_used(&self) -> Option<f64> {
-        if self.unlimited || self.state == MeterState::Inapplicable {
-            return None;
-        }
-        let q = &self.quantities;
-        let hundred = Decimal::new(100, 0)?;
-        let percent = self.unit == "percent";
-        let limit = q.limit.or(percent.then_some(hundred))?;
-        if limit == Decimal::new(0, 0)? {
-            return Some(100.0);
-        }
-        let used = q.use_of().or_else(|| limit.checked_sub(q.remaining?))?;
-        let p = used.to_f64() * 100.0 / limit.to_f64();
-        p.is_finite().then(|| p.max(0.0))
+        Share::of(self).map(Share::percent)
     }
 }
 
 /// The level of a selected meter: none for an old value.
 pub(super) fn level(w: &WindowV2, freshness: Freshness) -> Level {
-    limits::level(w.percent_used(), freshness == Freshness::Stale)
+    match Share::of(w) {
+        Some(share) if freshness != Freshness::Stale => {
+            limits::level_by(|tenths| share.reaches(tenths))
+        }
+        _ => Level::None,
+    }
+}
+
+/// How much of a period has gone, in nanoseconds: `gone` of `period`, which is above zero.
+#[derive(Clone, Copy)]
+struct Gone {
+    gone: i128,
+    period: i128,
+}
+
+impl Gone {
+    /// Of a period of `seconds` that ends at `resets`: nothing when that is farther away than the
+    /// period is long.
+    fn at(as_of: Timestamp, resets: Timestamp, seconds: u64) -> Option<Gone> {
+        let period = i128::from(seconds) * 1_000_000_000;
+        let gone = (period - resets.nanos_since(as_of)).clamp(0, period);
+        (period > 0).then_some(Gone { gone, period })
+    }
+
+    /// In percent: the nearest float.
+    fn percent(self) -> f64 {
+        nearest_ratio(self.gone.unsigned_abs() * 100, self.period.unsigned_abs())
+    }
+
+    /// [`pace::verdict`] of a share, compared exactly.
+    fn verdict(self, used: Share) -> Option<Verdict> {
+        let Gone { gone, period } = self;
+        if gone * 100 < period * i128::from(pace::SHOWN_FROM) || used.is_full() {
+            return None;
+        }
+        // used - gone / period, against points / 100
+        Some(pace::verdict_by(|points| {
+            used.against(gone * 100 + period * i128::from(points), period * 100)
+        }))
+    }
 }
 
 /// How a meter's use stands against its period.
@@ -64,11 +178,10 @@ impl WindowPace {
         if freshness == Freshness::Stale {
             return None;
         }
-        let resets = w.resets_at.map(Timestamp::epoch);
-        let elapsed = pace::elapsed(resets, seconds as f64, as_of.epoch())?;
+        let gone = Gone::at(as_of, w.resets_at?, seconds)?;
         Some(WindowPace {
-            elapsed,
-            verdict: pace::verdict(w.percent_used(), Some(elapsed), false),
+            elapsed: gone.percent(),
+            verdict: Share::of(w).and_then(|used| gone.verdict(used)),
         })
     }
 
@@ -152,7 +265,7 @@ impl Blocker {
 /// what was full stays full until the reset. Any other old reading may have changed since.
 fn stops(v: &WindowView) -> Option<BlockReason> {
     let w = &v.window;
-    let reason = if limits::is_full(w.percent_used()) {
+    let reason = if Share::of(w).is_some_and(Share::is_full) {
         BlockReason::Full
     } else if w.refusal.is_some() && w.state != MeterState::Inapplicable {
         BlockReason::Refused
@@ -166,17 +279,21 @@ fn stops(v: &WindowView) -> Option<BlockReason> {
 /// Which of the seat's two main limits (`five_hour` and `weekly` for all of its use) stops it: of
 /// two, the one that resets last, an unknown reset being last and a tie the week's
 /// ([`limits::blocker`]). A model's or a group's own limit stops no more than that model or group,
-/// and is not looked at.
+/// and is not looked at. Resets are compared to the nanosecond, as the selection does.
 pub(super) fn blocker(windows: &[WindowView], as_of: Timestamp) -> Option<Blocker> {
+    // when a limit ends, an unknown reset after every known one
+    let ends = |v: &WindowView| (v.window.resets_at.is_none(), v.window.resets_at);
     let last_of = |k: LimitKind| {
         let mut found: Option<(&WindowView, BlockReason)> = None;
         for v in windows {
             if v.window.id != word(k) || v.window.scope != "all" {
                 continue;
             }
+            if v.window.resets_at.is_some_and(|t| t <= as_of) {
+                continue;
+            }
             let Some(reason) = stops(v) else { continue };
             // (two cadences of one meter are two meters)
-            let ends = |v: &WindowView| (v.window.resets_at.is_none(), v.window.resets_at);
             if found.map_or(true, |(have, _)| ends(v) > ends(have)) {
                 found = Some((v, reason));
             }
@@ -184,28 +301,18 @@ pub(super) fn blocker(windows: &[WindowView], as_of: Timestamp) -> Option<Blocke
         found
     };
     let (five, week) = (last_of(LimitKind::FiveHour), last_of(LimitKind::Week));
-    let used = |f: Option<(&WindowView, BlockReason)>| f.map(|_| 100.0);
-    let resets = |f: Option<(&WindowView, BlockReason)>| {
-        f.and_then(|(v, _)| v.window.resets_at)
-            .map(Timestamp::epoch)
-    };
-    let holds = limits::blocker(
-        used(five),
-        resets(five),
-        used(week),
-        resets(week),
-        as_of.epoch(),
-    )?;
-    let (view, reason) = match holds.kind {
+    let end = |f: Option<(&WindowView, BlockReason)>| f.map(|(v, _)| ends(v));
+    let (window, also) = limits::last_to_reset(end(five), end(week))?;
+    let (view, reason) = match window {
         LimitKind::FiveHour => five?,
         LimitKind::Week => week?,
     };
     Some(Blocker {
-        window: holds.kind,
+        window,
         reason,
         refusal: view.window.refusal,
         resets_at: view.window.resets_at,
-        also: holds.also_full,
+        also,
         freshness: view.freshness,
     })
 }

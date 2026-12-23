@@ -21,11 +21,13 @@ checks:
     - { name: tools, run: [sh, scripts/nuf-rust.sh], timeout: 3m, proving: false }
     - { name: fmt, run: [cargo, fmt, --all, --check], timeout: 1m, proving: true }
     - { name: lint, run: [cargo, clippy, --workspace, --all-targets, --all-features, --locked, --, -D, warnings], timeout: 3m, proving: true }
-    - { name: all-features, run: [cargo, test, --workspace, --all-features, --locked], timeout: 4m, proving: true }
+    # the same for a build without direct-read, where other code would be the unused one
+    - { name: lint-minimal, run: [cargo, clippy, -p, agent-usage-ffi, -p, agent-usage-collect, --no-default-features, --features, agent-usage-ffi/minimal, --all-targets, --locked, --, -D, warnings], timeout: 1m, proving: true }
+    - { name: all-features, run: [cargo, test, --workspace, --all-features, --locked], timeout: 3m, proving: true }
     - { name: default-features, run: [cargo, test, --workspace, --locked], timeout: 2m, proving: true }
     # `cargo check -p agent-usage-ffi --no-default-features --features minimal --locked`, and the
     # command, and that neither compiles a file of a direct read
     - { name: minimal, run: [sh, scripts/check-minimal.sh], timeout: 2m, proving: true }
-    # what is left of the tests, and nothing unused, in a build without direct-read
+    # what is left of the tests in a build without direct-read
     - { name: minimal-tests, run: [cargo, test, -p, agent-usage-ffi, -p, agent-usage-collect, --no-default-features, --features, agent-usage-ffi/minimal, --locked], timeout: 2m, proving: true }
     - { name: wasm, run: [cargo, check, -p, agent-usage-model, --target, wasm32-unknown-unknown, --locked], timeout: 2m, proving: true }

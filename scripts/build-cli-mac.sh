@@ -34,20 +34,7 @@ bin="$target_dir/release/nuf-ai-usage"
 refuse_machine_paths "$bin"
 require_mac_target "$bin"
 
-symbols="$(nm -u "$bin")" || die "nm could not read the command"
-grep -q _posix_spawn <<<"$symbols" || die "nm did not find what the command calls"
-if grep -E '_Sec[A-Z]|SecItem|SecKeychain' <<<"$symbols" >&2; then
-    die "the command references Security.framework"
-fi
-text="$(strings -a "$bin")" || die "strings could not read the command"
-grep -qF 'nuf-ai-usage' <<<"$text" || die "strings did not find the command's own name"
-if grep -E '/usr/bin/security|/api/oauth/|SecItem|SecKeychain' <<<"$text" >&2; then
-    die "the command holds words of a direct read"
-fi
-libraries="$(otool -L "$bin" | sed 1d | awk '{print $1}')" || die "otool could not read the command"
-if grep -vE '^/usr/lib/(libSystem\.B|libresolv\.9|libiconv\.2)\.dylib$' <<<"$libraries" >&2; then
-    die "the command needs more than the system's own libraries"
-fi
+refuse_command_direct_read "$bin"
 
 version="$(env -i "$bin" version)" || die "the command does not run"
 wanted="nuf-ai-usage $(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"

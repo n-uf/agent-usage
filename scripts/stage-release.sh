@@ -45,6 +45,7 @@ cp "$cli/nuf-ai-usage" "$stage/nuf-ai-usage-darwin-arm64"
 
 "$root/scripts/gate-mac.sh" minimal "$stage/libagent_usage-mac-minimal.a"
 "$root/scripts/gate-mac.sh" consumer "$stage/libagent_usage-mac-consumer.a"
+refuse_command_direct_read "$stage/nuf-ai-usage-darwin-arm64"
 for f in libagent_usage-mac-minimal.a libagent_usage-mac-consumer.a nuf-ai-usage-darwin-arm64; do
     refuse_machine_paths "$stage/$f"
     require_mac_target "$stage/$f"

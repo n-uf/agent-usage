@@ -132,6 +132,9 @@ the selected windows at `asOf`. A period that is over and an observation more th
 ahead are not selected, so nothing is said of them. One at most five seconds ahead counts as made
 at `asOf`.
 
+Every comparison is exact: of the quantities as the decimals they are written as, whatever the limit,
+and of instants to the nanosecond. 9.95 of 10 is 99.5 percent. 99.4999999999999999 of 100 is less.
+
 1. **Percent used** is `used`, or `limit` less `remaining`, out of `limit`. The unit `percent` has
    the limit 100 when none is given. A limit of zero is 100 percent used. There is none without a
    limit or a use, with `unlimited`, or for an `inapplicable` meter.
@@ -139,8 +142,8 @@ at `asOf`.
    to 95 (94.5). `none` without a percent, and for a `stale` value.
 3. **`pace.elapsed`** is how much of the period has gone, in percent:
    `(seconds - (resetsAt - asOf)) * 100 / seconds`, held between 0 and 100, for the cadences
-   `rolling` and `fixed`. There is no `pace` for a `stale` value, without a known reset, or for a
-   calendar month or a steady meter.
+   `rolling` and `fixed`. It is given as the nearest double. There is no `pace` for a `stale` value,
+   without a known reset, or for a calendar month or a steady meter.
 4. **`pace.verdict`** compares the percent used with `elapsed`: more than 10 points over it is
    `ahead`, more than 10 under it `spare`, else `on_pace`. It is absent without a percent, for one
    that rounds to 100 or more, and while `elapsed` is under 1.
