@@ -37,10 +37,22 @@ esac
 printf '%s\n' '{"type":"system","subtype":"init"}'
 while IFS= read -r line; do
   case "$line" in
-    *'"initialize"'*) printf '%s\n' "$init" ;;
+    *'"initialize"'*)
+      case "$mode" in
+        late_init|never_init) ;;
+        no_account) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"ask-1","response":{"models":[]}}}' ;;
+        *) printf '%s\n' "$init" ;;
+      esac ;;
     *'"get_usage"'*)
+      # the folder signs in elsewhere while it runs
+      [ -f "$dir/switch-to.json" ] && mv "$dir/switch-to.json" "$dir/.claude.json"
       case "$mode" in
         silent) ;;
+        # the numbers first, then who it is
+        late_init) printf '%s\n' "$usage"; sleep 0.4; printf '%s\n' "$init" ;;
+        locked) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"ask-2","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":100,"resets_at":"2027-01-15T10:00:00Z","locked_reason":"five_hour_limit"},"seven_day":{"utilization":8,"resets_at":"2027-01-20T00:00:00Z","locked_reason":null}}}}}' ;;
+        empty) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"ask-2","response":{"rate_limits_available":true,"rate_limits":null}}}' ;;
+        no_plan|no_account) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"ask-2","response":{"rate_limits_available":false,"rate_limits":null}}}' ;;
         nolimits) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"ask-2","response":{"rate_limits":null}}}' ;;
         error) printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"ask-2","error":"nope"}}' ;;
         garbage) printf '%s\n' 'not json at all' '{"type":"control_response"' ;;

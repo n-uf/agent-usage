@@ -1,6 +1,6 @@
 //! The few process calls std does not have: starting a child the way cl_kit's `Run/Group.swift`
 //! does, signals to its process group, a non-reaping wait, and no SIGPIPE on a pipe. One of the
-//! two modules with `unsafe`.
+//! three modules with `unsafe` (`lock` and `paths` are the others).
 
 #![allow(unsafe_code)]
 
@@ -109,6 +109,7 @@ pub fn spawn(
     let (in_r, in_w) = pipe()?;
     let (out_r, out_w) = pipe()?;
     let pid = start(program, args, env, cwd, &in_r, &out_w)?;
+    groups::add(pid);
     drop(in_r);
     drop(out_w);
     Ok(Spawned {
@@ -297,6 +298,7 @@ pub fn wait_ended(pid: u32, within: Duration) -> Leader {
 /// Reaps the leader (a second at most, when it is still running or stuck in the kernel).
 /// `None`: it was gone, or did not end in time (the pid is then left alone).
 pub fn reap(pid: u32) -> Option<ExitStatus> {
+    groups::remove(pid); // first: once it is reaped the pid may be a stranger's
     let until = Instant::now() + Duration::from_secs(1);
     loop {
         let mut status: libc::c_int = 0;
@@ -354,6 +356,86 @@ pub fn no_sigpipe(fd: RawFd) {
         // SAFETY: setting a disposition to ignore is always sound.
         unsafe {
             libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+        }
+    }
+}
+
+/// The process groups this process started and has not reaped yet, so that a program told to
+/// stop can take them with it. They lead groups of their own, so a Ctrl-C in a terminal does not
+/// reach them.
+pub mod groups {
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    /// More children than this at once are not tracked (the callers run a handful).
+    const SLOTS: usize = 64;
+    #[allow(clippy::declare_interior_mutable_const)]
+    const NONE: AtomicI32 = AtomicI32::new(0);
+    static ACTIVE: [AtomicI32; SLOTS] = [NONE; SLOTS];
+    static STOPPED_BY: AtomicI32 = AtomicI32::new(0);
+
+    pub(super) fn add(pid: u32) {
+        let pid = pid as i32;
+        for slot in &ACTIVE {
+            if slot
+                .compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                break;
+            }
+        }
+        // told to stop between the spawn and now: the handler did not see this one
+        if STOPPED_BY.load(Ordering::SeqCst) != 0 {
+            // SAFETY: a plain syscall on the group of a child that is not reaped yet.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
+    }
+
+    pub(super) fn remove(pid: u32) {
+        for slot in &ACTIVE {
+            let _ = slot.compare_exchange(pid as i32, 0, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    }
+
+    /// The signal this process was told to stop by, if it was.
+    pub fn stopped_by() -> Option<i32> {
+        Some(STOPPED_BY.load(Ordering::SeqCst)).filter(|s| *s != 0)
+    }
+
+    /// Runs on whatever thread the signal lands on: only atomics, `kill` and `_exit`, which are
+    /// all async-signal-safe.
+    extern "C" fn on_signal(signal: libc::c_int) {
+        let again = STOPPED_BY.swap(signal, Ordering::SeqCst) != 0;
+        for slot in &ACTIVE {
+            let pid = slot.load(Ordering::SeqCst);
+            if pid > 1 {
+                // SAFETY: the group of a child of ours that is not reaped yet.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+            }
+        }
+        if again {
+            // SAFETY: ends the process at once, running nothing of it.
+            unsafe { libc::_exit(128 + signal) }
+        }
+    }
+
+    /// For a command-line program only, never for a library in someone's app: SIGINT, SIGTERM
+    /// and SIGHUP kill the running children's groups and are noted ([`stopped_by`]), so that the
+    /// run in progress ends, cleans up and lets the program exit. A second one exits at once.
+    pub fn stop_with_signals() {
+        let handler = on_signal as extern "C" fn(libc::c_int);
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            // SAFETY: the action is plain data filled in before use, and the handler keeps to
+            // async-signal-safe calls.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = handler as libc::sighandler_t;
+                libc::sigemptyset(&mut action.sa_mask);
+                libc::sigaction(signal, &action, std::ptr::null_mut());
+            }
         }
     }
 }

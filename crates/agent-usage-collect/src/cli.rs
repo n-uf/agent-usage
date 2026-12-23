@@ -9,7 +9,8 @@
 //! session, no tools, no MCP servers, no settings files, no slash commands, no hooks.
 //! No token of ours is involved: Claude Code uses the folder's own sign-in.
 //!
-//! The run ends on the `get_usage` answer, on `claude`'s end, or after `timeout`. Then it is
+//! The run ends once both requests are answered (with `initialize` waited for no longer than
+//! [`INITIALIZE_GRACE`] after the numbers), on `claude`'s end, or after `timeout`. Then it is
 //! stopped step by step, each step `grace` after the last: its input closed (a stream-json
 //! `claude` ends at the end of its input), SIGTERM to its process group, SIGKILL to its group.
 //! `claude` is started with `posix_spawn` (`process::spawn`): none of the host's other
@@ -24,13 +25,13 @@ use crate::clock::Clock;
 use crate::environment;
 use crate::locate::is_executable;
 use crate::process::{self, leader, no_sigpipe, reap, signal_group, wait_ended, Leader};
-use agent_usage_model::claude::usage;
+use agent_usage_model::claude::usage::{self, LockedWindow};
 use agent_usage_model::{Source, Usage};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File};
 use std::io::{Read, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -66,6 +67,9 @@ pub const ARGUMENTS: [&str; 14] = [
 /// The value of `--settings` (the last argument).
 pub const SETTINGS: &str = "{\"disableAllHooks\":true}";
 
+/// How long `initialize`'s answer is still waited for once `get_usage` has answered.
+pub const INITIALIZE_GRACE: Duration = Duration::from_secs(2);
+
 /// The longest output line read (bytes): a longer one is dropped whole, never parsed. (cl_kit
 /// reads up to 4 MB a line; a `get_usage` answer is a few kilobytes.)
 pub const LINE_MAX: usize = 4 << 20;
@@ -76,8 +80,8 @@ pub struct AskConfig {
     /// The `claude` executable (an absolute path the host found).
     pub claude: PathBuf,
     /// The profile's folder as `CLAUDE_CONFIG_DIR`; `None`: Claude Code's default folder
-    /// (the variable stays unset). A folder must be there as a plain folder, never a link
-    /// (cl_audit's FolderGuard); it is never made here.
+    /// (the variable stays unset). A folder must be there and this user's own, and may be a
+    /// link to such a folder ([`folder_ready`]); it is never made here.
     pub config_dir: Option<PathBuf>,
     /// The run is stopped after this long (cl_audit: 30 s).
     pub timeout: Duration,
@@ -145,6 +149,11 @@ pub struct Asked {
     /// Claude Code answered `get_usage` successfully with no limits at all (a folder whose
     /// account has no plan, or one with no sign-in). Never for a failed run or an error answer.
     pub no_limits: bool,
+    /// The limits Claude Code says it refuses to go past now (`locked_reason`).
+    pub locked_windows: Vec<LockedWindow>,
+    /// `rate_limits_available`: whether the account has limits at all. `Some(true)` beside
+    /// `no_limits` is an empty reply, `Some(false)` an account with none.
+    pub rate_limits_available: Option<bool>,
     /// `initialize`'s account, when it came.
     pub account: Option<CliAccount>,
     pub end: End,
@@ -161,6 +170,8 @@ impl Asked {
         Asked {
             usage: None,
             no_limits: false,
+            locked_windows: Vec::new(),
+            rate_limits_available: None,
             account: None,
             end: End::CouldNotStart,
             stop: None,
@@ -173,17 +184,16 @@ impl Asked {
 /// One run at a time in this process, across every profile.
 static GATE: Mutex<()> = Mutex::new(());
 
-/// The program's folder is there to run on: the default one always (`None`); any other only as
-/// a plain folder, never a link (`lstat`, so a link to a folder is refused).
+/// The program's folder is there to run on: the default one always (`None`). Any other, and a
+/// link to one, when what it resolves to is a folder of this user's that neither group nor
+/// others can write to: a profile kept elsewhere and linked is one's own, a link into someone
+/// else's folder is not. (`claude` is still given the path as it was, since it knows its
+/// sign-in by that path.)
 pub fn folder_ready(config_dir: Option<&Path>) -> bool {
     let Some(dir) = config_dir else { return true };
-    let mut text = dir.to_string_lossy().into_owned();
-    while text.len() > 1 && text.ends_with('/') {
-        text.pop();
-    }
-    std::fs::symlink_metadata(&text)
-        .map(|m| m.file_type().is_dir())
-        .unwrap_or(false)
+    std::fs::canonicalize(dir)
+        .and_then(std::fs::metadata)
+        .is_ok_and(|m| m.is_dir() && m.uid() == process::effective_uid() && m.mode() & 0o022 == 0)
 }
 
 /// Asks `claude` once. Blocks up to `timeout` plus the steps of stopping it: call off the
@@ -215,10 +225,11 @@ pub fn request_lines() -> Vec<String> {
     ]
 }
 
-struct TempDir(PathBuf);
+/// An owner-only folder of a run's own, removed after it.
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn make() -> std::io::Result<TempDir> {
+    pub(crate) fn make() -> std::io::Result<TempDir> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -318,13 +329,36 @@ fn initialize_account(line: &Value) -> Option<CliAccount> {
     })
 }
 
-fn answers_usage(line: &Value) -> bool {
+/// The line answers the request `id`, whatever it says.
+fn answers(line: &Value, id: &str) -> bool {
     line.get("type").and_then(Value::as_str) == Some("control_response")
         && line
             .get("response")
             .and_then(|r| r.get("request_id"))
             .and_then(Value::as_str)
-            == Some(USAGE_ID)
+            == Some(id)
+}
+
+/// What came so far.
+#[derive(Default)]
+struct Heard {
+    lines: Vec<Value>,
+    account: Option<CliAccount>,
+    /// `initialize` was answered, a refusal included: nothing more to wait for.
+    initialize: bool,
+    /// `get_usage` was.
+    usage: bool,
+}
+
+impl Heard {
+    fn take(&mut self, line: Value) {
+        if let Some(a) = initialize_account(&line) {
+            self.account = Some(a);
+        }
+        self.initialize |= answers(&line, INITIALIZE_ID);
+        self.usage |= answers(&line, USAGE_ID);
+        self.lines.push(line);
+    }
 }
 
 fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
@@ -371,31 +405,29 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
     let _ = input.flush();
     let mut input = Some(input);
 
-    let deadline = Instant::now() + cfg.timeout;
-    let mut lines: Vec<Value> = Vec::new();
-    let mut account = None;
-    let mut answered = false;
+    // both answers are waited for: the numbers, and `initialize`'s word on whose they are, which
+    // may come second. Once the numbers are there the other gets a short while more, within the
+    // run's own time
+    let mut until = Instant::now() + cfg.timeout;
+    let mut heard = Heard::default();
     let mut output_ended = false;
     let mut timed_out = false;
-    let mut take = |v: Value, account: &mut Option<CliAccount>, answered: &mut bool| {
-        if let Some(a) = initialize_account(&v) {
-            *account = Some(a);
-        }
-        if answers_usage(&v) {
-            *answered = true;
-        }
-        lines.push(v);
-    };
-    while !answered && !output_ended {
-        let left = deadline.saturating_duration_since(Instant::now());
+    while !(heard.usage && heard.initialize) && !output_ended {
+        let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            timed_out = true;
+            timed_out = !heard.usage;
             break;
         }
         match rx.recv_timeout(left) {
-            Ok(Msg::Line(v)) => take(v, &mut account, &mut answered),
+            Ok(Msg::Line(v)) => {
+                let had_usage = heard.usage;
+                heard.take(v);
+                if heard.usage && !had_usage {
+                    until = until.min(Instant::now() + INITIALIZE_GRACE);
+                }
+            }
             Ok(Msg::End) | Err(RecvTimeoutError::Disconnected) => output_ended = true,
-            Err(RecvTimeoutError::Timeout) => timed_out = true,
+            Err(RecvTimeoutError::Timeout) => {}
         }
     }
 
@@ -437,7 +469,7 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
         while !output_ended {
             let left = until.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {
-                Ok(Msg::Line(v)) => take(v, &mut account, &mut answered),
+                Ok(Msg::Line(v)) => heard.take(v),
                 Ok(Msg::End) | Err(RecvTimeoutError::Disconnected) => output_ended = true,
                 Err(RecvTimeoutError::Timeout) => break,
             }
@@ -450,9 +482,10 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
     } // else: it ends when whatever holds the pipe lets go; the thread is not waited for
 
     let now = clock.now();
+    let lines = heard.lines;
     let numbers = usage::from_claude_code(&lines, USAGE_ID, now, cfg.source.clone());
     let no_limits = numbers.is_none() && usage::claude_code_said_no_limits(&lines, USAGE_ID);
-    let end = if answered {
+    let end = if heard.usage {
         End::Answered
     } else if output_ended && stop == Stop::ByItself {
         End::Exited
@@ -464,7 +497,9 @@ fn run(cfg: &AskConfig, clock: &dyn Clock) -> Asked {
     Asked {
         usage: numbers,
         no_limits,
-        account,
+        locked_windows: usage::claude_code_locked_windows(&lines, USAGE_ID),
+        rate_limits_available: usage::claude_code_limits_available(&lines, USAGE_ID),
+        account: heard.account,
         end,
         stop: Some(stop),
         exit_status: status.map(|s| s.code().or_else(|| s.signal()).unwrap_or(-1)),
@@ -514,9 +549,15 @@ mod tests {
     }
 
     #[test]
-    fn a_link_is_not_a_folder() {
+    fn a_folder_must_be_there_and_ones_own() {
         assert!(folder_ready(None));
         assert!(!folder_ready(Some(Path::new("/definitely/not/here"))));
-        assert!(folder_ready(Some(Path::new("/tmp/"))) || folder_ready(Some(Path::new("/"))));
+        // the system's folder is nobody's profile (unless the tests run as root)
+        assert!(!folder_ready(Some(Path::new("/"))) || process::effective_uid() == 0);
+        let own = TempDir::make().unwrap();
+        assert!(folder_ready(Some(&own.0)));
+        assert!(folder_ready(Some(&own.0.join("."))));
+        std::fs::write(own.0.join("file"), "").unwrap();
+        assert!(!folder_ready(Some(&own.0.join("file"))));
     }
 }

@@ -10,10 +10,19 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
-default = ["http"]
+default = ["http", "provider-claude"]
 # The default transport: ureq over rustls with the ring provider and bundled roots.
 # No native-tls, no Security.framework.
 http = ["dep:ureq"]
+# The products whose limits this build can read (`src/providers`). None adds a dependency, and
+# the older Claude calls (`cli`, `client`, `cache`, `driver`) are there without any of them.
+provider-claude = []
+provider-codex = []
+provider-antigravity = []
+# What an app for one person ships.
+consumer-providers = ["provider-claude", "provider-codex", "provider-antigravity"]
+# What an operator's own tools ship: the same for now.
+operator-providers = ["consumer-providers"]
 
 [dependencies]
 agent-usage-model = { path = "../agent-usage-model" }
