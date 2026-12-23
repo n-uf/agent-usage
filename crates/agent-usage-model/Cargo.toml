@@ -9,8 +9,14 @@ license-file = "../../LICENSE"
 repository.workspace = true
 authors.workspace = true
 
+[features]
+default = []
+# The resolver of purchased terms (`subscriptions`), time zone rules included. Off by default: a
+# host that only shows measurements does not carry it.
+subscriptions = []
+
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+serde ={ version = "1", features = ["derive"] }
 # float_roundtrip: a time such as 1800000000.123456 must read back as the same f64
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # 1.12.x: later ones need edition 2024 (Rust 1.85), this workspace builds on 1.80

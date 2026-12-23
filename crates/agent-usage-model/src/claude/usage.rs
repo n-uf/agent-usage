@@ -6,8 +6,12 @@
 
 use crate::decimal::Decimal;
 use crate::json::{self, Obj};
-use crate::model::{Credits, ScopedLimit, Source, Usage};
+use crate::model::{Credits, QuotaWindow, ScopedLimit, Source, Usage, WindowState};
 use crate::time::{parse_date, Epoch};
+use crate::v2::{
+    token_of, Cadence, CreditV2, LockedReason, MeterState, Quantities, TimeBasis, Timestamp,
+    WindowV2,
+};
 use serde_json::Value;
 
 /// The percent of a window: its `utilization`, `used_percentage` or `percent`, whichever is a
@@ -155,6 +159,328 @@ fn matching_response<'a>(lines: &'a [Value], request_id: &str) -> Option<&'a Obj
         let r = json::obj(o.get("response"))?;
         (json::string(r.get("request_id")) == Some(request_id)).then_some(r)
     })
+}
+
+// -- refusals, and whether there are limits at all --------------------------------------------
+
+/// A limit Claude refuses to go past right now (`locked_reason`), named as the v2 records name
+/// meters. A full limit that is not locked still answers on credits; a locked one does not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LockedWindow {
+    /// `five_hour` or `weekly`.
+    pub id: String,
+    /// `all`, or `model:<name>` for a model's own week.
+    pub scope: String,
+    /// The reply's own word, when it gave one (`weekly_limit`).
+    pub reason: Option<String>,
+}
+
+impl LockedWindow {
+    fn new(id: &str, scope: &str, reason: Option<String>) -> LockedWindow {
+        LockedWindow {
+            id: id.to_string(),
+            scope: scope.to_string(),
+            reason,
+        }
+    }
+}
+
+/// A window's `locked_reason`: `Some(reason)` when it is locked. A text that is not empty is a
+/// lock and its reason, `true` is a lock with none; `null`, `false` and `""` are no lock.
+fn lock_of(w: &Obj) -> Option<Option<String>> {
+    match w.get("locked_reason")? {
+        Value::String(s) if !s.trim().is_empty() => Some(Some(s.trim().to_string())),
+        Value::Bool(true) => Some(None),
+        _ => None,
+    }
+}
+
+/// The scope a model's display name has in the v2 records.
+fn model_scope(name: &str) -> Option<String> {
+    token_of(name).map(|t| format!("model:{t}"))
+}
+
+/// The locked windows of a usage reply's body: the two windows, then the models' own weeks.
+pub fn locked_windows(limits: &Obj) -> Vec<LockedWindow> {
+    let mut out: Vec<LockedWindow> = Vec::new();
+    let mut add = |id: &str, scope: &str, w: &Obj| {
+        if let Some(reason) = lock_of(w) {
+            if !out.iter().any(|l| l.id == id && l.scope == scope) {
+                out.push(LockedWindow::new(id, scope, reason));
+            }
+        }
+    };
+    for (key, id) in [("five_hour", "five_hour"), ("seven_day", "weekly")] {
+        if let Some(w) = json::obj(limits.get(key)) {
+            add(id, "all", w);
+        }
+    }
+    for w in json::objects(limits.get("limits")).unwrap_or_default() {
+        let model = json::obj(w.get("scope")).and_then(|s| json::obj(s.get("model")));
+        let name = model.and_then(|m| {
+            json::string(m.get("display_name")).or_else(|| json::string(m.get("id")))
+        });
+        match (json::string(w.get("kind")), name.and_then(model_scope)) {
+            (Some("weekly_scoped"), Some(scope)) => add("weekly", &scope, w),
+            (Some("session"), _) => add("five_hour", "all", w),
+            (Some("weekly" | "weekly_all"), _) => add("weekly", "all", w),
+            _ => {}
+        }
+    }
+    for w in json::objects(limits.get("model_scoped")).unwrap_or_default() {
+        if let Some(scope) = json::string(w.get("display_name")).and_then(model_scope) {
+            add("weekly", &scope, w);
+        }
+    }
+    out
+}
+
+/// The successful `get_usage` answer's own object.
+fn claude_code_answer<'a>(lines: &'a [Value], request_id: &str) -> Option<&'a Obj> {
+    let r = matching_response(lines, request_id)?;
+    if json::string(r.get("subtype")) != Some("success") {
+        return None;
+    }
+    json::obj(r.get("response"))
+}
+
+/// [`locked_windows`] of Claude Code's `get_usage` answer.
+pub fn claude_code_locked_windows(lines: &[Value], request_id: &str) -> Vec<LockedWindow> {
+    claude_code_answer(lines, request_id)
+        .and_then(|a| json::obj(a.get("rate_limits")))
+        .map(locked_windows)
+        .unwrap_or_default()
+}
+
+/// `rate_limits_available` of Claude Code's `get_usage` answer: `false` when the account has no
+/// limits to say, `true` when it has some even if this answer came without them (an empty
+/// reply). `None`: not said.
+pub fn claude_code_limits_available(lines: &[Value], request_id: &str) -> Option<bool> {
+    json::flag(claude_code_answer(lines, request_id)?.get("rate_limits_available"))
+}
+
+/// What Claude Code says of the limits by itself after an answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RateLimitEvent {
+    /// The windows the event names, in percent like every other reading.
+    pub usage: Usage,
+    pub locked: Vec<LockedWindow>,
+}
+
+/// A `rate_limit_event` line. Its shares are **fractions** (`0.62`, from the API's headers) where
+/// `get_usage` gives percents (`62`): they become percents here, once, in exact decimals, so
+/// that `0.07` is `7` and not `7.000000000000001`. A window with the status `rejected` is locked.
+/// `None`: not such a line, or one with no number for either window.
+pub fn from_rate_limit_event(line: &Value, now: Epoch, source: Source) -> Option<RateLimitEvent> {
+    let o = line.as_object()?;
+    if json::string(o.get("type")) != Some("rate_limit_event") {
+        return None;
+    }
+    let info = json::obj(o.get("rate_limit_info"))?;
+    let named = json::string(info.get("rateLimitType"));
+    let windows = json::obj(info.get("unifiedWindows"));
+    let mut usage = Usage::empty(now, source);
+    let mut locked = Vec::new();
+    for (key, id) in [("five_hour", "five_hour"), ("seven_day", "weekly")] {
+        // the window's own object, or the event's top level when the event is about this window
+        let own = windows.and_then(|w| json::obj(w.get(key)));
+        let top = (named == Some(key)).then_some(info);
+        let of = |field: &str| {
+            [own, top]
+                .into_iter()
+                .flatten()
+                .find_map(|w| w.get(field).filter(|v| !v.is_null()))
+        };
+        let percent = json::num(of("utilization")).and_then(percent_of_fraction);
+        let resets = parse_date(of("resetsAt"));
+        if id == "weekly" {
+            (usage.weekly, usage.weekly_resets) = (percent, resets);
+        } else {
+            (usage.five_hour, usage.five_hour_resets) = (percent, resets);
+        }
+        if json::string(of("status")) == Some("rejected") {
+            locked.push(LockedWindow::new(id, "all", Some(format!("{id}_limit"))));
+        }
+    }
+    let said = usage.five_hour.is_some() || usage.weekly.is_some() || !locked.is_empty();
+    said.then_some(RateLimitEvent { usage, locked })
+}
+
+fn percent_of_fraction(x: f64) -> Option<f64> {
+    if !x.is_finite() || x < 0.0 {
+        return None;
+    }
+    Some(Decimal::parse(&format!("{x}"))?.shift_up(2)?.to_f64())
+}
+
+// -- the v2 records' form -----------------------------------------------------------------------
+
+/// The lengths of Claude's windows (seconds).
+const FIVE_HOURS: u64 = 5 * 3600;
+const WEEK: u64 = 7 * 86_400;
+
+/// A reading as v2 meters: `five_hour`, `weekly`, and `weekly` per model.
+///
+/// - a window with neither a number nor a reset is left out: nothing was said about it, and an
+///   older observation keeps its own time;
+/// - a 5-hour window that has not started is idle, with no reset rather than an unknown one;
+/// - a plan without a 5-hour limit says so (`not_applicable`), which retires an older one.
+///
+/// `source` is a v2 source word (`claude_code`, `subscription_api`), and `basis` says whether
+/// that source dated the numbers itself.
+pub fn windows_v2(
+    u: &Usage,
+    locked: &[LockedWindow],
+    source: &str,
+    basis: TimeBasis,
+) -> Vec<WindowV2> {
+    let Some(observed_at) = Timestamp::from_epoch(u.fetched_at) else {
+        return Vec::new();
+    };
+    let window = |id: &str, scope: &str, seconds: u64, w: QuotaWindow| {
+        let locked = locked.iter().find(|l| l.id == id && l.scope == scope);
+        let quantities = w
+            .percent
+            .filter(|p| p.is_finite() && *p >= 0.0)
+            .and_then(|p| Decimal::parse(&format!("{p}")))
+            .and_then(|used| Some(Quantities::of_limit(used, Decimal::new(100, 0)?)))
+            .unwrap_or_default();
+        let resets_at = w.resets_at.and_then(Timestamp::from_epoch);
+        if w.state == WindowState::Active
+            && !quantities.any()
+            && resets_at.is_none()
+            && locked.is_none()
+        {
+            return None;
+        }
+        Some(WindowV2 {
+            id: id.to_string(),
+            scope: scope.to_string(),
+            cadence: Cadence::Rolling { seconds },
+            state: match w.state {
+                WindowState::IdleUnstarted => MeterState::IdleUnstarted,
+                WindowState::NotApplicable => MeterState::NotApplicable,
+                _ => MeterState::Active,
+            },
+            unit: "percent".to_string(),
+            currency: None,
+            quantities,
+            unlimited: false,
+            locked: locked.map(|l| {
+                l.reason
+                    .as_deref()
+                    .and_then(LockedReason::from_word)
+                    .unwrap_or(LockedReason::Other)
+            }),
+            resets_at,
+            period_id: None,
+            observed_at,
+            time_basis: basis,
+            source: source.to_string(),
+        })
+    };
+    let mut out: Vec<WindowV2> = [
+        window("five_hour", "all", FIVE_HOURS, u.five_hour_window()),
+        window("weekly", "all", WEEK, u.weekly_window()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for l in &u.scoped {
+        let Some(scope) = model_scope(&l.name) else {
+            continue;
+        };
+        let w = QuotaWindow {
+            state: WindowState::Active,
+            percent: l.percent,
+            resets_at: l.resets_at,
+        };
+        if !out.iter().any(|w| w.scope == scope) {
+            out.extend(window("weekly", &scope, WEEK, w));
+        }
+    }
+    out
+}
+
+/// A reading's credits as a v2 balance (`extra_usage`): the amounts only with a currency to read
+/// them in.
+pub fn credits_v2(u: &Usage, source: &str, basis: TimeBasis) -> Vec<CreditV2> {
+    let (Some(c), Some(observed_at)) = (&u.credits, Timestamp::from_epoch(u.fetched_at)) else {
+        return Vec::new();
+    };
+    let currency = c
+        .currency
+        .as_deref()
+        .map(str::to_ascii_uppercase)
+        .filter(|s| s.len() == 3 && s.bytes().all(|b| b.is_ascii_uppercase()));
+    let known = |d: Option<Decimal>| d.filter(|d| currency.is_some() && !d.is_negative());
+    let quantities = match (known(c.used), known(c.cap)) {
+        (Some(used), Some(cap)) => Quantities::of_limit(used, cap),
+        (used, limit) => Quantities {
+            used,
+            limit,
+            remaining: None,
+        },
+    };
+    vec![CreditV2 {
+        id: "extra_usage".to_string(),
+        scope: "all".to_string(),
+        unit: "money".to_string(),
+        currency: currency.filter(|_| quantities.any()),
+        quantities,
+        unlimited: false,
+        enabled: Some(c.enabled),
+        exhausted: Some(c.out),
+        expires_at: None,
+        observed_at,
+        time_basis: basis,
+        source: source.to_string(),
+    }]
+}
+
+/// v2 meters and balances projected back to the fixed two-window reading, for a consumer of the
+/// older form. Only what that form can say: Claude's own meters, one observation time (the
+/// oldest among them, so nothing looks newer than it is). `None`: no 5-hour or weekly number.
+pub fn usage_from_v2(windows: &[WindowV2], credits: &[CreditV2], source: Source) -> Option<Usage> {
+    let mut u = Usage::empty(0.0, source);
+    let mut oldest: Option<Timestamp> = None;
+    for w in windows.iter().filter(|w| w.unit == "percent") {
+        let percent = w.quantities.used.map(Decimal::to_f64);
+        let resets_at = w.resets_at.map(Timestamp::epoch);
+        match (w.id.as_str(), w.scope.as_str()) {
+            ("five_hour", "all") => {
+                u.no_five_hour = w.state == MeterState::NotApplicable;
+                (u.five_hour, u.five_hour_resets) = (percent, resets_at);
+            }
+            ("weekly", "all") => (u.weekly, u.weekly_resets) = (percent, resets_at),
+            ("weekly", scope) => match scope.strip_prefix("model:") {
+                Some(name) => u.scoped.push(ScopedLimit {
+                    name: name.to_string(),
+                    percent,
+                    resets_at,
+                }),
+                None => continue,
+            },
+            _ => continue,
+        }
+        oldest = Some(oldest.map_or(w.observed_at, |t| t.min(w.observed_at)));
+    }
+    if u.five_hour.is_none() && u.weekly.is_none() {
+        return None;
+    }
+    u.fetched_at = oldest?.epoch();
+    u.credits = credits
+        .iter()
+        .find(|c| c.id == "extra_usage" && c.unit == "money")
+        .map(|c| Credits {
+            enabled: c.enabled.unwrap_or(false),
+            used: c.quantities.used,
+            cap: c.quantities.limit,
+            currency: c.currency.clone(),
+            out: c.exhausted.unwrap_or(false),
+            spent_at: None,
+        });
+    Some(u)
 }
 
 // -- credits -------------------------------------------------------------------------------
@@ -477,6 +803,148 @@ mod tests {
             .credits
             .unwrap();
         assert_eq!(c.cap.unwrap().to_string(), "50.00");
+    }
+
+    fn answer(body: Value) -> Vec<Value> {
+        vec![json!({"type": "control_response", "response":
+            {"subtype": "success", "request_id": "u1", "response": body}})]
+    }
+
+    #[test]
+    fn a_locked_reason_is_a_lock_only_when_it_says_something() {
+        let lines = answer(json!({
+            "rate_limits_available": true,
+            "rate_limits": {
+                "five_hour": {"utilization": 100, "locked_reason": ""},
+                "seven_day": {"utilization": 100, "locked_reason": "weekly_limit"},
+                "limits": [
+                    {"kind": "session", "percent": 100, "locked_reason": null},
+                    {"kind": "weekly_scoped", "percent": 100, "locked_reason": true,
+                     "scope": {"model": {"display_name": "Sonnet 4.5"}}},
+                ],
+            },
+        }));
+        assert_eq!(
+            claude_code_locked_windows(&lines, "u1"),
+            vec![
+                LockedWindow::new("weekly", "all", Some("weekly_limit".into())),
+                LockedWindow::new("weekly", "model:sonnet-4-5", None),
+            ]
+        );
+        assert_eq!(claude_code_limits_available(&lines, "u1"), Some(true));
+        assert_eq!(claude_code_limits_available(&lines, "u2"), None);
+        assert!(claude_code_locked_windows(&lines, "u2").is_empty());
+        let none = answer(json!({"rate_limits_available": false, "rate_limits": null}));
+        assert_eq!(claude_code_limits_available(&none, "u1"), Some(false));
+        assert!(claude_code_said_no_limits(&none, "u1"));
+    }
+
+    #[test]
+    fn an_events_fractions_become_percents_exactly() {
+        let event = |info: Value| {
+            from_rate_limit_event(
+                &json!({"type": "rate_limit_event", "rate_limit_info": info}),
+                9.0,
+                Source::ClaudeCode,
+            )
+        };
+        let e = event(
+            json!({"status": "allowed", "rateLimitType": "seven_day", "unifiedWindows": {
+                "seven_day": {"utilization": 0.07, "resetsAt": 1_800_259_200, "status": "allowed"},
+                "five_hour": {"utilization": 1.05, "resetsAt": 1_800_007_200, "status": "rejected"},
+            }}),
+        )
+        .unwrap();
+        assert_eq!(e.usage.weekly, Some(7.0));
+        assert_eq!(e.usage.weekly_resets, Some(1_800_259_200.0));
+        assert_eq!(e.usage.five_hour, Some(105.0));
+        assert_eq!(
+            e.locked,
+            vec![LockedWindow::new(
+                "five_hour",
+                "all",
+                Some("five_hour_limit".into())
+            )]
+        );
+        // an event that only has the top level is about the window it names
+        let e = event(json!({"status": "allowed", "rateLimitType": "five_hour",
+                             "utilization": 0.5, "resetsAt": 1_800_007_200}))
+        .unwrap();
+        assert_eq!((e.usage.five_hour, e.usage.weekly), (Some(50.0), None));
+        assert!(event(json!({"status": "allowed"})).is_none());
+        assert!(
+            from_rate_limit_event(&json!({"type": "result"}), 9.0, Source::ClaudeCode).is_none()
+        );
+    }
+
+    #[test]
+    fn a_reading_goes_to_the_v2_meters_and_back() {
+        let lines = answer(json!({
+            "rate_limits": {
+                "five_hour": null,
+                "seven_day": {"utilization": 130.5, "resets_at": "2027-01-18T08:00:00Z",
+                              "locked_reason": "a sentence nobody listed"},
+                "limits": [{"kind": "session"}],
+                "model_scoped": [{"display_name": "Opus", "utilization": 12,
+                                  "resets_at": "2027-01-18T08:00:00Z"}],
+                "spend": {"enabled": true, "used": {"amount_minor": 420, "currency": "usd"},
+                          "limit": {"amount_minor": 5000, "currency": "usd"}},
+            },
+        }));
+        let u = from_claude_code(&lines, "u1", 1_800_000_000.0, Source::ClaudeCode).unwrap();
+        let locked = claude_code_locked_windows(&lines, "u1");
+        let windows = windows_v2(&u, &locked, "claude_code", TimeBasis::Capture);
+        let shown: Vec<_> = windows
+            .iter()
+            .map(|w| (w.id.as_str(), w.scope.as_str(), w.state))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("five_hour", "all", MeterState::IdleUnstarted),
+                ("weekly", "all", MeterState::Active),
+                ("weekly", "model:opus", MeterState::Active),
+            ]
+        );
+        // past the limit: the use is kept, and nothing is left
+        let q = windows[1].quantities;
+        assert_eq!(q.used.unwrap().to_string(), "130.5");
+        assert_eq!(q.remaining.unwrap().to_string(), "0");
+        // a refusal's own words are not passed on
+        assert_eq!(windows[1].locked, Some(LockedReason::Other));
+        let credits = credits_v2(&u, "claude_code", TimeBasis::Capture);
+        assert_eq!(
+            credits[0].quantities.remaining.unwrap().to_string(),
+            "45.80"
+        );
+        assert_eq!(credits[0].currency.as_deref(), Some("USD"));
+
+        let back = usage_from_v2(&windows, &credits, Source::ClaudeCode).unwrap();
+        assert_eq!(back.five_hour, u.five_hour);
+        assert_eq!(back.weekly, u.weekly);
+        assert_eq!(back.weekly_resets, u.weekly_resets);
+        assert_eq!(back.fetched_at, u.fetched_at);
+        assert_eq!(back.five_hour_window().state, WindowState::IdleUnstarted);
+        assert_eq!(back.scoped[0].name, "opus");
+        assert_eq!(back.credits.unwrap().used, u.credits.unwrap().used);
+    }
+
+    #[test]
+    fn a_plan_without_a_five_hour_limit_says_so_and_an_unsaid_window_stays_unsaid() {
+        let mut u = Usage::empty(1_800_000_000.0, Source::Endpoint);
+        u.weekly = Some(3.0);
+        let ids = |u: &Usage| -> Vec<(String, MeterState)> {
+            windows_v2(u, &[], "subscription_api", TimeBasis::Source)
+                .into_iter()
+                .map(|w| (w.id, w.state))
+                .collect()
+        };
+        assert_eq!(ids(&u), [("weekly".to_string(), MeterState::Active)]);
+        u.no_five_hour = true;
+        assert_eq!(
+            ids(&u)[0],
+            ("five_hour".to_string(), MeterState::NotApplicable)
+        );
     }
 
     #[test]

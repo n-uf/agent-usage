@@ -15,6 +15,24 @@ always an input (seconds since 1970, `f64`). It builds natively and for
 | `contract::eval` | the contract surface (22 ops, fixed defaults) |
 | `host::eval`, `host::ReaderHandle` | the production surface |
 | `Error` | `UnknownOp`, `BadInput`; never a silent default |
+| `v2` | the exchange contract (`contract/v2/`): seat keys, records, `select_peek`, pools |
+| `claude::oauth_account` | the account a Claude Code folder records, and the three-point attribution of a reading |
+| `subscriptions` | what was purchased and until when. Only with the feature `subscriptions`, off by default |
+| `sha256` | the hash behind the keys |
+
+`contract/v2/README.md` has the rules of `v2` in words. Choices of this crate beside them:
+
+- **The older reading stays.** `claude::usage::windows_v2` and `credits_v2` turn a `Usage` into v2
+  entries, and `usage_from_v2` projects back what the two-window form can say, with the oldest
+  observation time among the entries so that nothing looks newer than it is.
+- **Claude's windows are `rolling`**, as in the contract's worked example. All writers must agree on
+  it: a cadence is part of what makes two observations the same meter.
+- **`seat_key` and `seat_key_verified`.** The first hashes what it is given, with an absent
+  organization as the empty string. The second also refuses an absence the vendor does not have,
+  and is the one to use before publishing.
+- **Time zones** in `subscriptions` are POSIX rules for twelve named zones, or a rule given in place
+  of a name. They hold from 2009 on. An earlier day, or a zone that is neither, has no instant, and
+  the day is returned as it was stated.
 
 Paths moved from stage 1: `usage`, `plan`, `status`, `reader` are now under `claude::`, and
 `eval`/`OPS` are `contract::eval`/`contract::OPS`. A caller written against stage 1 changes its

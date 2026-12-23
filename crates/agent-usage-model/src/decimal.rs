@@ -113,6 +113,40 @@ impl Decimal {
         })
     }
 
+    /// This amount times 10^`places`: `0.07` moved by 2 is `7`. `None` when it does not fit.
+    pub fn shift_up(self, places: u32) -> Option<Decimal> {
+        if places <= self.scale {
+            return Some(Decimal {
+                mantissa: self.mantissa,
+                scale: self.scale - places,
+            });
+        }
+        let up = 10i128.checked_pow(places - self.scale)?;
+        Some(Decimal {
+            mantissa: self.mantissa.checked_mul(up)?,
+            scale: 0,
+        })
+    }
+
+    /// The exact sum, at the finer of the two scales. `None` when it does not fit.
+    pub fn checked_add(self, other: Decimal) -> Option<Decimal> {
+        let scale = self.scale.max(other.scale);
+        let (a, b) = self.aligned_at(other, scale)?;
+        Some(Decimal {
+            mantissa: a.checked_add(b)?,
+            scale,
+        })
+    }
+
+    /// The exact difference, at the finer of the two scales. `None` when it does not fit.
+    pub fn checked_sub(self, other: Decimal) -> Option<Decimal> {
+        let negated = Decimal {
+            mantissa: other.mantissa.checked_neg()?,
+            scale: other.scale,
+        };
+        self.checked_add(negated)
+    }
+
     /// Less than zero.
     pub fn is_negative(&self) -> bool {
         self.mantissa < 0
@@ -364,6 +398,27 @@ mod tests {
             .unwrap()
             .exceeds_by_more_than_a_milli(b));
         assert!(!a.exceeds_by_more_than_a_milli(b));
+    }
+
+    #[test]
+    fn sums_and_shifts_are_exact_or_nothing() {
+        let d = |s| Decimal::parse(s).unwrap();
+        // the sum a float gets wrong
+        assert_eq!(d("0.1").checked_add(d("0.2")).unwrap().to_string(), "0.3");
+        assert_eq!(d("100").checked_sub(d("62.5")).unwrap().to_string(), "37.5");
+        assert_eq!(
+            d("4.20").checked_sub(d("50")).unwrap().to_string(),
+            "-45.80"
+        );
+        assert_eq!(d("0.07").shift_up(2).unwrap().to_string(), "7");
+        assert_eq!(d("0.0705").shift_up(2).unwrap().to_string(), "7.05");
+        assert_eq!(d("1").shift_up(2).unwrap().to_string(), "100");
+        let big = Decimal::new(i128::MAX, 0).unwrap();
+        assert!(big.checked_add(d("1")).is_none());
+        assert!(big.shift_up(1).is_none());
+        assert!(d("1")
+            .checked_sub(Decimal::new(i128::MIN, 0).unwrap())
+            .is_none());
     }
 
     #[test]
