@@ -33,7 +33,8 @@ pub mod locate;
 pub mod lock;
 mod process;
 pub mod secret;
-pub mod sha256;
+/// SHA-256, now the model's (`agent_usage_model::sha256`); this name stays for v0.1 callers.
+pub use agent_usage_model::sha256;
 pub mod transport;
 pub mod wire;
 

@@ -19,6 +19,11 @@
 //!   `tests/contract.rs`) drive this one.
 //!
 //! The rules are cl_audit's, ported at parity with its contract.
+//!
+//! Beside those, [`v2`] is the exchange contract of `contract/v2/`: readings that independent
+//! writers keep in files of their own, and the one selection rule that every reader of them
+//! applies. `subscriptions` (a feature of that name, off by default) resolves what was purchased
+//! and until when, apart from any measurement.
 
 pub mod claude;
 pub mod contract;
@@ -33,7 +38,11 @@ pub mod model;
 mod ops;
 pub mod pace;
 pub mod record;
+pub mod sha256;
+#[cfg(feature = "subscriptions")]
+pub mod subscriptions;
 pub mod time;
+pub mod v2;
 
 pub use error::Error;
 pub use model::{Credits, Provider, QuotaWindow, ScopedLimit, Seat, Source, Usage, WindowState};

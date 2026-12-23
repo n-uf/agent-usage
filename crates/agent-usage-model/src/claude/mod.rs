@@ -6,6 +6,7 @@
 //! record) is not about one provider. Another provider's rules go in a module of their own
 //! beside this one, over the same model.
 
+pub mod oauth_account;
 pub mod plan;
 pub mod reader;
 pub mod status;
