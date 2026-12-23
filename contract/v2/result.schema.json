@@ -36,6 +36,10 @@
       "description": "What a refresh did. A peek is always not_requested.",
       "enum": ["not_requested", "reused", "refreshed", "deferred", "in_progress", "failed", "no_source"]
     },
+    "blocker": {
+      "description": "Which of the seat's two main limits stops it now. null: none, as far as is known, which is no permission. Always there, except from a library that predates it.",
+      "oneOf": [{ "$ref": "#/$defs/blocker" }, { "type": "null" }]
+    },
     "conflict": { "$ref": "#/$defs/conflict" },
     "automatedActionAllowed": {
       "description": "Only ever false: something in the result must not drive an automated decision. Absence is no permission; look at every value's freshness.",
@@ -62,13 +66,46 @@
         "conflict": { "$ref": "#/$defs/conflict" }
       }
     },
+    "level": {
+      "description": "How full a meter is, in percent used of its limit: green under 50, amber from 50, red from 80, crimson from what rounds to 95. none: no use or limit is known, there is no cap, or the value is stale.",
+      "enum": ["none", "green", "amber", "red", "crimson"]
+    },
+    "pace": {
+      "description": "Use against time. Absent for a stale value, and for a period with no known end or no fixed length.",
+      "type": "object",
+      "required": ["elapsed"],
+      "properties": {
+        "elapsed": { "description": "How much of the period has gone at asOf, in percent.", "type": "number", "minimum": 0, "maximum": 100 },
+        "verdict": {
+          "description": "The percent used less elapsed: over 10 is ahead (used faster than time passes), under -10 is spare, else on_pace. Absent when there is nothing to say: no use is known, the limit is full, or less than 1 percent of the period has gone.",
+          "enum": ["ahead", "on_pace", "spare"]
+        }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "required": ["window", "reason", "freshness"],
+      "properties": {
+        "window": { "description": "The limit that stops the seat. Of two, the one that resets last.", "$ref": "#/$defs/mainLimit" },
+        "reason": { "description": "full: 100 percent is used, as a person reads it. refused: the provider refuses its use though the number shows less.", "enum": ["full", "refused"] },
+        "refusal": { "description": "The provider's own reason, when it gave one.", "$ref": "record.schema.json#/$defs/window/properties/refusal" },
+        "resetsAt": { "description": "Absent when it is not known.", "$ref": "record.schema.json#/$defs/instant" },
+        "also": { "description": "The other main limit, when it stops the seat too.", "$ref": "#/$defs/mainLimit" },
+        "freshness": { "description": "stale: from an old reading of a limit whose use only accumulates and whose reset is still ahead.", "enum": ["fresh", "stale"] }
+      }
+    },
+    "mainLimit": { "enum": ["five_hour", "weekly"] },
     "windowView": {
       "allOf": [
         { "$ref": "record.schema.json#/$defs/window" },
         { "$ref": "#/$defs/age" },
         {
           "type": "object",
-          "properties": { "displayOnly": { "description": "The end of the period is not known: show it with its date, never act on it.", "const": true } }
+          "properties": {
+            "displayOnly": { "description": "The end of the period is not known: show it with its date, never act on it.", "const": true },
+            "level": { "$ref": "#/$defs/level" },
+            "pace": { "$ref": "#/$defs/pace" }
+          }
         }
       ]
     },

@@ -1,10 +1,14 @@
-//! The pace of a limit: how fast it rises and when it would fill.
+//! The pace of a limit: how fast it rises and when it would fill, and whether it is used faster
+//! than its window passes.
 //!
 //! Port of cl_audit's `LimitHistory.pace` and `PaceMark.holds`. A pace is a least-squares line
 //! through a limit's readings of the newest reset window: the last 5 hours for the 5-hour
 //! limit, the last 24 hours for the week.
+//!
+//! [`elapsed`] and [`verdict`] need one reading only. They port cl_kit's `Pace`: the share of the
+//! window gone against the share of the limit used.
 
-use crate::limits::LimitKind;
+use crate::limits::{is_full, LimitKind};
 use crate::time::Epoch;
 
 /// One good reading of a profile's two limits.
@@ -174,9 +178,107 @@ impl PaceMark {
     }
 }
 
+/// How much of a window of `window` seconds that ends at `resets` has gone at `now`, 0 to 100. A
+/// reset that passed is 100, one farther away than the window is long is 0. `None` without a
+/// reset, or for a length that is none.
+pub fn elapsed(resets: Option<Epoch>, window: f64, now: Epoch) -> Option<f64> {
+    let resets = resets?;
+    if !(window > 0.0 && window.is_finite()) {
+        return None;
+    }
+    let gone = (window - (resets - now)) * 100.0 / window;
+    gone.is_finite().then(|| gone.clamp(0.0, 100.0))
+}
+
+/// Where the share used stands against the share of the window gone. Ordered by how fast the
+/// limit is used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Verdict {
+    /// Room to spare.
+    Spare,
+    OnPace,
+    /// Used faster than the window passes.
+    Ahead,
+}
+
+impl Verdict {
+    /// The word on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Verdict::Spare => "spare",
+            Verdict::OnPace => "on_pace",
+            Verdict::Ahead => "ahead",
+        }
+    }
+}
+
+/// Points apart that still count as on pace.
+pub const PACE_MARGIN: f64 = 10.0;
+/// A window that has only just begun says nothing: the least share gone (percent).
+pub const PACE_SHOWN_FROM: f64 = 1.0;
+
+/// The pace of a limit at `used` percent with `elapsed` percent of its window gone: within ten
+/// points (ten itself too) it is on pace. `None` when there is nothing to say: a number that is
+/// missing or old (`stale`), the window's first percent, or a limit that is full, where only the
+/// time to the reset matters.
+pub fn verdict(used: Option<f64>, elapsed: Option<f64>, stale: bool) -> Option<Verdict> {
+    let (used, elapsed) = (used?, elapsed?);
+    let known = !used.is_nan() && !elapsed.is_nan();
+    if stale || !known || elapsed < PACE_SHOWN_FROM || is_full(Some(used)) {
+        return None;
+    }
+    let ahead_by = used - elapsed;
+    Some(if ahead_by > PACE_MARGIN {
+        Verdict::Ahead
+    } else if ahead_by < -PACE_MARGIN {
+        Verdict::Spare
+    } else {
+        Verdict::OnPace
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_gone_is_held_between_its_ends() {
+        let gone = |left: f64| elapsed(Some(1000.0 + left), 200.0, 1000.0);
+        assert_eq!(gone(200.0), Some(0.0));
+        assert_eq!(gone(138.0), Some(31.0));
+        assert_eq!(gone(0.0), Some(100.0));
+        assert_eq!(gone(-5.0), Some(100.0));
+        assert_eq!(gone(900.0), Some(0.0));
+        assert_eq!(elapsed(None, 200.0, 1000.0), None);
+        for window in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(elapsed(Some(1100.0), window, 1000.0), None);
+        }
+    }
+
+    #[test]
+    fn a_verdict_is_ten_points_either_way() {
+        use Verdict::{Ahead, OnPace, Spare};
+        for (used, gone, want) in [
+            (38.0, 31.0, Some(OnPace)),
+            (22.0, 64.0, Some(Spare)),
+            (71.0, 48.0, Some(Ahead)),
+            (50.0, 40.0, Some(OnPace)),
+            (50.1, 40.0, Some(Ahead)),
+            (30.0, 40.0, Some(OnPace)),
+            (29.9, 40.0, Some(Spare)),
+            // the window's first percent, and a limit that reads 100
+            (5.0, 0.9, None),
+            (5.0, 1.0, Some(OnPace)),
+            (99.4, 50.0, Some(Ahead)),
+            (99.5, 50.0, None),
+        ] {
+            let got = verdict(Some(used), Some(gone), false);
+            assert_eq!(got, want, "{used} used, {gone} gone");
+            assert_eq!(verdict(Some(used), Some(gone), true), None, "old");
+        }
+        assert_eq!(verdict(None, Some(31.0), false), None);
+        assert_eq!(verdict(Some(38.0), None, false), None);
+    }
 
     fn snap(at: f64, five: f64) -> LimitSnapshot {
         LimitSnapshot {

@@ -10,7 +10,7 @@ use agent_usage_model::v2::{
     PeekResultV1, RecordV2, Refusal, SeatKey, TimeBasis, Timestamp,
 };
 use serde_json::{json, Value};
-use v2_common::{fixture, list, orders, text, Schemas};
+use v2_common::{fixture, list, orders, text, without_verdicts, Schemas};
 
 /// Claude's own windows accumulate, so an old answer of Claude Code's that arrives more than a
 /// minute after the provider's figure does not put the use back.
@@ -135,7 +135,8 @@ fn every_case_gives_its_result_in_every_order() {
     for c in list(&f, "cases") {
         let case = Case::read(c);
         for (n, order) in orders(&case.inputs).into_iter().enumerate() {
-            let got = case.select(&order).to_value();
+            let whole = case.select(&order).to_value();
+            let got = without_verdicts(whole.clone());
             if got != c["expected"] {
                 failed.push(format!(
                     "{} (order {n})\n  expected {}\n  got      {got}",
@@ -143,8 +144,11 @@ fn every_case_gives_its_result_in_every_order() {
                 ));
                 break;
             }
-            let problems = schemas.problems("result.schema.json#", &got);
-            assert!(problems.is_empty(), "{}: {problems:?}", c["name"]);
+            // the result as it is, and as an older library gives it
+            for v in [&whole, &got] {
+                let problems = schemas.problems("result.schema.json#", v);
+                assert!(problems.is_empty(), "{}: {problems:?}", c["name"]);
+            }
         }
         if case.inputs.iter().all(|(o, _)| *o == Origin::Peer) {
             let records: Vec<RecordV2> = case.inputs.iter().map(|(_, r)| r.clone()).collect();
@@ -192,7 +196,7 @@ fn a_shared_allowance_is_counted_once() {
         let results: Vec<PeekResultV1> = list(c, "results").iter().map(result).collect();
         for order in orders(&results) {
             assert_eq!(
-                combine_pools(&order).to_value(),
+                without_verdicts(combine_pools(&order).to_value()),
                 c["expected"],
                 "{}",
                 c["name"]
@@ -222,7 +226,8 @@ fn result(v: &Value) -> PeekResultV1 {
         as_of,
         300,
     );
-    assert_eq!(out.to_value(), *v, "the fixture's own result");
+    let same = without_verdicts(out.to_value());
+    assert_eq!(same, *v, "the fixture's own result");
     out
 }
 

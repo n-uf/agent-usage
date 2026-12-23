@@ -1,0 +1,1350 @@
+{
+  "format": 1,
+  "describes": "What the selected meters mean: level, pace and blocker, the members a result has beside those of selection.json. Each case is one record, the reader's own, with these windows. expected.windows has every selected meter in the result's order, with these members alone; a pace that is not given is absent from the result. elapsed is the nearest double. All data is invented.",
+  "seatKey": "anthropic/s-9de432187002a1d3",
+  "product": "claude",
+  "cases": [
+    {
+      "name": "Green and room to spare, amber and on pace",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "49.99",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "50",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "green",
+            "pace": {
+              "elapsed": 60.0,
+              "verdict": "spare"
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "amber",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "on_pace"
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "Amber ends at 80, on pace at ten points",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "70",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "80",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "amber",
+            "pace": {
+              "elapsed": 60.0,
+              "verdict": "on_pace"
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "red",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "ahead"
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "Crimson is what reads as 95",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "94.49",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "94.5",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "red",
+            "pace": {
+              "elapsed": 60.0,
+              "verdict": "ahead"
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "ahead"
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "What reads as 100 is full and has no verdict",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "99.5",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "99.49",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 60.0
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "ahead"
+            }
+          }
+        ],
+        "blocker": {
+          "window": "five_hour",
+          "reason": "full",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "A share is worked out for any unit with a limit",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "requests",
+          "used": "30",
+          "limit": "40",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "amber",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "ahead"
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "And from what remains",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "remaining": "12"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "red",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "ahead"
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "Use without a limit has no share",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "requests",
+          "used": "30",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "none",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "No cap, no level and no blocker",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "requests",
+          "used": "900",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "unlimited": true
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "none",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "A limit of zero leaves nothing to use",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "0",
+          "limit": "0",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "The first percent of a period says nothing",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "20",
+          "limit": "100",
+          "resetsAt": "2026-12-30T08:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "green",
+            "pace": {
+              "elapsed": 0.5952380952380952
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "An idle meter has no pace",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "idle",
+          "unit": "percent",
+          "used": "0",
+          "limit": "100",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "resetsAt": null
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "green"
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "A meter the plan does not have stops nothing",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "inapplicable",
+          "unit": "percent",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "none"
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "A calendar month has a level and no pace",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "monthly",
+          "scope": "all",
+          "cadence": {
+            "kind": "calendar_month",
+            "months": 1,
+            "zone": "UTC"
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2027-01-01T00:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "monthly",
+            "scope": "all",
+            "level": "crimson"
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "Both full: the one that resets last, and the other beside it",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 60.0
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "also": "five_hour",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "Both full: the five hours may outlast the week",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T10:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 60.0
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 99.4047619047619
+            }
+          }
+        ],
+        "blocker": {
+          "window": "five_hour",
+          "reason": "full",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "also": "weekly",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "Both full until one moment: the week",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 60.0
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 98.80952380952381
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "also": "five_hour",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "A refusal stops the seat below its limit",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "71",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "62",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "refusal": "weekly_limit"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "amber",
+            "pace": {
+              "elapsed": 60.0,
+              "verdict": "ahead"
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "amber",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "ahead"
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "refused",
+          "refusal": "weekly_limit",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "A refusal without numbers",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "refusal": "other"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "none",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "refused",
+          "refusal": "other",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "Full and refused is full",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "refusal": "weekly_limit"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "refusal": "weekly_limit",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "A model's own limit does not stop the seat",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "40",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "model:sonnet",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "refusal": "weekly_limit"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "green",
+            "pace": {
+              "elapsed": 42.857142857142854,
+              "verdict": "on_pace"
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "model:sonnet",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "An old number has no level and no pace",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "62",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:50:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "none"
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "A full limit outlasts its reading until the reset",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:50:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "none"
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "freshness": "stale"
+        }
+      }
+    },
+    {
+      "name": "Not one whose use can go down again",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "rolling",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T08:50:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "none"
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "An idle meter's old refusal is over",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "idle",
+          "unit": "percent",
+          "observedAt": "2026-12-23T08:50:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api",
+          "resetsAt": null,
+          "refusal": "five_hour_limit"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "none"
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "Full with an unknown reset, while it is shown at all",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "observedAt": "2026-12-23T08:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson"
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "One second before the reset it still stops the seat",
+      "asOf": "2026-12-23T10:59:59Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T10:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "40",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T10:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "five_hour",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 99.99444444444444
+            }
+          },
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "green",
+            "pace": {
+              "elapsed": 44.0474537037037,
+              "verdict": "on_pace"
+            }
+          }
+        ],
+        "blocker": {
+          "window": "five_hour",
+          "reason": "full",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "At the reset it is gone",
+      "asOf": "2026-12-23T11:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "five_hour",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 18000
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-23T11:00:00Z",
+          "observedAt": "2026-12-23T10:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        },
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "40",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T10:59:00Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "green",
+            "pace": {
+              "elapsed": 44.04761904761905,
+              "verdict": "on_pace"
+            }
+          }
+        ],
+        "blocker": null
+      }
+    },
+    {
+      "name": "Five seconds ahead counts as now",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T09:00:05Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [
+          {
+            "id": "weekly",
+            "scope": "all",
+            "level": "crimson",
+            "pace": {
+              "elapsed": 42.857142857142854
+            }
+          }
+        ],
+        "blocker": {
+          "window": "weekly",
+          "reason": "full",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "freshness": "fresh"
+        }
+      }
+    },
+    {
+      "name": "More than five seconds ahead does not count",
+      "asOf": "2026-12-23T09:00:00Z",
+      "maxAgeSeconds": 300,
+      "windows": [
+        {
+          "id": "weekly",
+          "scope": "all",
+          "cadence": {
+            "kind": "fixed",
+            "seconds": 604800
+          },
+          "state": "active",
+          "unit": "percent",
+          "used": "100",
+          "limit": "100",
+          "resetsAt": "2026-12-27T09:00:00Z",
+          "observedAt": "2026-12-23T09:00:05.001Z",
+          "timeBasis": "source",
+          "source": "subscription_api"
+        }
+      ],
+      "expected": {
+        "windows": [],
+        "blocker": null
+      }
+    }
+  ]
+}

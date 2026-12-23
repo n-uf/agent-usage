@@ -28,6 +28,29 @@ pub fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or_else(|| panic!("no {key} in {v}"))
 }
 
+/// A result, or pool totals, without the members that say what a meter means (`level`, `pace`,
+/// `blocker`): the form of `selection.json`, which is older than they are. Each must be there to
+/// be taken out, and the rest must be exactly what it was. `verdicts.json` has their own cases.
+pub fn without_verdicts(mut v: Value) -> Value {
+    fn window(w: &mut Value) {
+        let w = w.as_object_mut().unwrap();
+        assert!(w.remove("level").is_some_and(|l| l.is_string()));
+        w.remove("pace");
+    }
+    if let Some(meters) = v.get_mut("meters") {
+        for m in meters.as_array_mut().unwrap() {
+            window(&mut m["window"]);
+        }
+        return v;
+    }
+    let blocker = v.as_object_mut().unwrap().remove("blocker");
+    assert!(blocker.is_some_and(|b| b.is_null() || b.is_object()));
+    if let Some(windows) = v.pointer_mut("/snapshot/windows") {
+        windows.as_array_mut().unwrap().iter_mut().for_each(window);
+    }
+    v
+}
+
 /// The schemas, by file.
 pub struct Schemas(Vec<(&'static str, Value)>);
 
@@ -125,6 +148,7 @@ impl Schemas {
                     "string" => v.is_string(),
                     "boolean" => v.is_boolean(),
                     "integer" => v.is_i64() || v.is_u64(),
+                    "number" => v.is_number(),
                     "null" => v.is_null(),
                     other => panic!("type {other}"),
                 },

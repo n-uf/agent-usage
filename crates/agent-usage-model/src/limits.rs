@@ -67,6 +67,53 @@ pub fn is_full(p: Option<f64>) -> bool {
     p.is_some_and(|x| x.round() >= 100.0)
 }
 
+/// How full a limit is, the one rule every colour follows. Ordered: a fuller limit is never at a
+/// lower level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Level {
+    /// No number, or an old one.
+    None,
+    /// Under 50%.
+    Green,
+    /// 50% to under 80%.
+    Amber,
+    /// 80% to under 95% as a person reads it.
+    Red,
+    /// 95% and more as a person reads it (94.5 shows as 95).
+    Crimson,
+}
+
+impl Level {
+    /// The word on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::None => "none",
+            Level::Green => "green",
+            Level::Amber => "amber",
+            Level::Red => "red",
+            Level::Crimson => "crimson",
+        }
+    }
+}
+
+/// The level of a limit at `p` percent used; an old (`stale`) number has none.
+pub fn level(p: Option<f64>, stale: bool) -> Level {
+    match p {
+        Some(p) if !stale && !p.is_nan() => {
+            if p.round() >= 95.0 {
+                Level::Crimson
+            } else if p >= 80.0 {
+                Level::Red
+            } else if p >= 50.0 {
+                Level::Amber
+            } else {
+                Level::Green
+            }
+        }
+        _ => Level::None,
+    }
+}
+
 /// Full and not yet reset (an unknown reset counts as not yet).
 pub fn holding(p: Option<f64>, resets: Option<Epoch>, now: Epoch) -> bool {
     is_full(p) && resets.map_or(true, |r| r > now)
@@ -320,6 +367,25 @@ mod tests {
         assert!(is_full(Some(99.5)));
         assert!(!is_full(Some(99.4)));
         assert!(!is_full(None));
+    }
+
+    #[test]
+    fn a_level_changes_at_50_80_and_what_reads_as_95() {
+        for (p, want) in [
+            (0.0, Level::Green),
+            (49.99, Level::Green),
+            (50.0, Level::Amber),
+            (79.99, Level::Amber),
+            (80.0, Level::Red),
+            (94.49, Level::Red),
+            (94.5, Level::Crimson),
+            (142.5, Level::Crimson),
+        ] {
+            assert_eq!(level(Some(p), false), want, "{p}");
+            assert_eq!(level(Some(p), true), Level::None, "{p} and old");
+        }
+        assert_eq!(level(None, false), Level::None);
+        assert_eq!(level(Some(f64::NAN), false), Level::None);
     }
 
     #[test]

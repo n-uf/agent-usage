@@ -276,6 +276,7 @@ fn peek(s: &Subject, r: &Read, roots: &Roots) -> Result<PeekResultV1, String> {
             snapshot: None,
             checks: Vec::new(),
             refresh: RefreshDisposition::NotRequested,
+            blocker: None,
             conflict: None,
             withhold_automation: true,
             pool: None,
