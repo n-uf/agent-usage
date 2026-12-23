@@ -6,9 +6,12 @@
 
 mod common;
 
-use agent_usage_collect::cli::{ask, AskConfig, End, Stop};
+#[cfg(target_os = "macos")]
+use agent_usage_collect::cli::Stop;
+use agent_usage_collect::cli::{ask, AskConfig, End};
 use common::{fake_claude, FakeClock, TempDir, NOW};
 use std::collections::BTreeMap;
+#[cfg(target_os = "macos")]
 use std::os::unix::io::AsRawFd;
 use std::time::Duration;
 
