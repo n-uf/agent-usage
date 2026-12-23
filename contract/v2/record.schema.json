@@ -60,7 +60,7 @@
           "type": "object",
           "required": ["kind", "months", "zone"],
           "properties": {
-            "kind": { "const": "calendar_months" },
+            "kind": { "const": "calendar_month" },
             "months": { "type": "integer", "minimum": 1, "maximum": 120 },
             "zone": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$" }
           }
@@ -86,8 +86,8 @@
         },
         "cadence": { "$ref": "#/$defs/cadence" },
         "state": {
-          "description": "idle_unstarted: nothing used since the last reset, so no period runs and resetsAt is null. not_applicable: the source says the plan has no such meter; no quantity is given.",
-          "enum": ["active", "idle_unstarted", "not_applicable"]
+          "description": "idle: nothing used since the last reset, so no period runs and resetsAt is null. inapplicable: the source says the plan has no such meter; no quantity is given.",
+          "enum": ["active", "idle", "inapplicable"]
         },
         "unit": { "description": "percent, money, hours, tokens, requests, or the source's own word.", "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:-]{0,31}$" },
         "currency": { "$ref": "#/$defs/currency", "description": "Required with the unit money, and absent with any other." },
@@ -95,8 +95,10 @@
         "limit": { "$ref": "#/$defs/quantity" },
         "remaining": { "$ref": "#/$defs/quantity" },
         "unlimited": { "description": "The provider says there is no cap. Then limit and remaining are absent.", "type": "boolean" },
-        "locked": { "description": "The provider refuses use on this meter now.", "type": "boolean" },
-        "lockedReason": { "enum": ["five_hour_limit", "weekly_limit", "limit_reached", "out_of_credits", "other"] },
+        "refusal": {
+          "description": "The provider refuses use on this meter now, and why. Absent: no refusal was said. A reader takes a word it does not know as other.",
+          "enum": ["limit_reached", "five_hour_limit", "weekly_limit", "out_of_credits", "spend_limit_reached", "plan_not_eligible", "other"]
+        },
         "resetsAt": {
           "description": "The exact reset instant. Absent: not known. null: there is none.",
           "oneOf": [{ "$ref": "#/$defs/instant" }, { "type": "null" }]
@@ -140,7 +142,7 @@
         "source": { "$ref": "#/$defs/word" },
         "outcome": { "$ref": "#/$defs/outcome" },
         "checkedAt": { "$ref": "#/$defs/instant" },
-        "stage": { "description": "Where it failed.", "$ref": "#/$defs/word" },
+        "failureStage": { "description": "Where it failed.", "$ref": "#/$defs/word" },
         "nextTryAt": { "description": "The provider's own busy deadline. Never an app's schedule.", "$ref": "#/$defs/instant" },
         "throttleScope": { "description": "source when absent. quota_domain: the whole shared allowance is under the deadline.", "enum": ["source", "quota_domain"] }
       }

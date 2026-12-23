@@ -46,7 +46,7 @@ fn weekly(used: &str, observed: Timestamp, source: &str) -> WindowV2 {
             Decimal::parse("100").unwrap(),
         ),
         unlimited: false,
-        locked: None,
+        refusal: None,
         resets_at: Some(at(86_400.0)),
         period_id: None,
         observed_at: observed,
@@ -321,7 +321,7 @@ fn what_is_no_record_is_no_evidence_and_no_obstacle() {
             w.quantities.used = Decimal::parse(&format!("1.{}", "0".repeat(29)));
             w.quantities.remaining = Decimal::parse(&format!("99.{}", "0".repeat(29)));
             w.unit = "u".repeat(32);
-            w.cadence = Cadence::CalendarMonths {
+            w.cadence = Cadence::CalendarMonth {
                 months: 1,
                 zone: "z".repeat(60),
             };
@@ -698,7 +698,7 @@ fn someone_elses_numbers_are_dropped_at_every_boundary() {
         assert_eq!(got.degraded, Some(Degraded::IdentityChanged), "case {i}");
         assert_eq!(used(&got.result), "54", "case {i}");
         let check = &got.result.checks[0];
-        assert_eq!(check.stage.as_deref(), Some("identity"));
+        assert_eq!(check.failure_stage.as_deref(), Some("identity"));
         let kept = read_record(&m.own(), &seat(), PRODUCT).unwrap();
         assert_eq!(kept.windows, old.windows, "case {i}");
         assert_eq!(read_record(&m.own(), &other, PRODUCT), None);

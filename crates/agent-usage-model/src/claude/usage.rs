@@ -9,8 +9,7 @@ use crate::json::{self, Obj};
 use crate::model::{Credits, QuotaWindow, ScopedLimit, Source, Usage, WindowState};
 use crate::time::{parse_date, Epoch};
 use crate::v2::{
-    token_of, Cadence, CreditV2, LockedReason, MeterState, Quantities, TimeBasis, Timestamp,
-    WindowV2,
+    token_of, Cadence, CreditV2, MeterState, Quantities, Refusal, TimeBasis, Timestamp, WindowV2,
 };
 use serde_json::Value;
 
@@ -324,7 +323,10 @@ const WEEK: u64 = 7 * 86_400;
 /// - a window with neither a number nor a reset is left out: nothing was said about it, and an
 ///   older observation keeps its own time;
 /// - a 5-hour window that has not started is idle, with no reset rather than an unknown one;
-/// - a plan without a 5-hour limit says so (`not_applicable`), which retires an older one.
+/// - a plan without a 5-hour limit says so (`inapplicable`), which retires an older one.
+///
+/// Both windows are `fixed`: use only accumulates until the reset, so a later capture that shows
+/// less (an old answer of Claude Code's) does not replace the provider's own figure.
 ///
 /// `source` is a v2 source word (`claude_code`, `subscription_api`), and `basis` says whether
 /// that source dated the numbers itself.
@@ -356,21 +358,21 @@ pub fn windows_v2(
         Some(WindowV2 {
             id: id.to_string(),
             scope: scope.to_string(),
-            cadence: Cadence::Rolling { seconds },
+            cadence: Cadence::Fixed { seconds },
             state: match w.state {
-                WindowState::IdleUnstarted => MeterState::IdleUnstarted,
-                WindowState::NotApplicable => MeterState::NotApplicable,
+                WindowState::IdleUnstarted => MeterState::Idle,
+                WindowState::NotApplicable => MeterState::Inapplicable,
                 _ => MeterState::Active,
             },
             unit: "percent".to_string(),
             currency: None,
             quantities,
             unlimited: false,
-            locked: locked.map(|l| {
+            refusal: locked.map(|l| {
                 l.reason
                     .as_deref()
-                    .and_then(LockedReason::from_word)
-                    .unwrap_or(LockedReason::Other)
+                    .and_then(Refusal::from_word)
+                    .unwrap_or(Refusal::Other)
             }),
             resets_at,
             period_id: None,
@@ -449,7 +451,7 @@ pub fn usage_from_v2(windows: &[WindowV2], credits: &[CreditV2], source: Source)
         let resets_at = w.resets_at.map(Timestamp::epoch);
         match (w.id.as_str(), w.scope.as_str()) {
             ("five_hour", "all") => {
-                u.no_five_hour = w.state == MeterState::NotApplicable;
+                u.no_five_hour = w.state == MeterState::Inapplicable;
                 (u.five_hour, u.five_hour_resets) = (percent, resets_at);
             }
             ("weekly", "all") => (u.weekly, u.weekly_resets) = (percent, resets_at),
@@ -901,17 +903,23 @@ mod tests {
         assert_eq!(
             shown,
             [
-                ("five_hour", "all", MeterState::IdleUnstarted),
+                ("five_hour", "all", MeterState::Idle),
                 ("weekly", "all", MeterState::Active),
                 ("weekly", "model:opus", MeterState::Active),
             ]
+        );
+        let cadences: Vec<_> = windows.iter().map(|w| w.cadence.clone()).collect();
+        let week = Cadence::Fixed { seconds: 604_800 };
+        assert_eq!(
+            cadences,
+            [Cadence::Fixed { seconds: 18_000 }, week.clone(), week]
         );
         // past the limit: the use is kept, and nothing is left
         let q = windows[1].quantities;
         assert_eq!(q.used.unwrap().to_string(), "130.5");
         assert_eq!(q.remaining.unwrap().to_string(), "0");
         // a refusal's own words are not passed on
-        assert_eq!(windows[1].locked, Some(LockedReason::Other));
+        assert_eq!(windows[1].refusal, Some(Refusal::Other));
         let credits = credits_v2(&u, "claude_code", TimeBasis::Capture);
         assert_eq!(
             credits[0].quantities.remaining.unwrap().to_string(),
@@ -943,7 +951,7 @@ mod tests {
         u.no_five_hour = true;
         assert_eq!(
             ids(&u)[0],
-            ("five_hour".to_string(), MeterState::NotApplicable)
+            ("five_hour".to_string(), MeterState::Inapplicable)
         );
     }
 

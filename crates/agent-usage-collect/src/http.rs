@@ -194,10 +194,7 @@ mod tests {
         );
         // getaddrinfo's failure carries no os code: it falls through to the word
         assert_eq!(
-            classify_io(&Error::new(
-                ErrorKind::Other,
-                "failed to lookup address information"
-            )),
+            classify_io(&Error::other("failed to lookup address information")),
             None
         );
     }

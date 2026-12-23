@@ -141,7 +141,7 @@ fn another_accounts_answer_is_dropped() {
     .unwrap();
     let got = h.collect();
     assert!(got.windows.is_empty() && got.seat_key.is_none());
-    assert_eq!(got.check.stage.as_deref(), Some("identity"));
+    assert_eq!(got.check.failure_stage.as_deref(), Some("identity"));
     // claude runs on another account than the folder names
     let h = Home::new("claude-mismatch", "ok");
     let mut other = account("org-1");
@@ -168,14 +168,14 @@ fn an_answer_without_numbers_says_why() {
         }
         let got = s.collect(&*FakeClock::new(NOW));
         assert_eq!(got.check.outcome, outcome, "{mode}");
-        assert_eq!(got.check.stage.as_deref(), stage, "{mode}");
+        assert_eq!(got.check.failure_stage.as_deref(), stage, "{mode}");
         assert!(got.windows.is_empty() && got.credits.is_empty(), "{mode}");
     }
     let h = Home::new("claude-missing", "ok");
     let mut s = h.source();
     s.claude = h.path().join("no-such-claude");
     let got = s.collect(&*FakeClock::new(NOW));
-    assert_eq!(got.check.stage.as_deref(), Some("start"));
+    assert_eq!(got.check.failure_stage.as_deref(), Some("start"));
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn what_agy_has_left_becomes_what_is_used() {
     assert_eq!(
         shown,
         [
-            row("five_hour group:gemini", MeterState::IdleUnstarted, "0/100"),
+            row("five_hour group:gemini", MeterState::Idle, "0/100"),
             row("weekly group:gemini", MeterState::Active, "7/93"),
             row("five_hour group:claude-gpt", MeterState::Active, "93/7"),
         ]
@@ -514,7 +514,7 @@ fn an_agy_that_fails_says_so_without_its_words() {
     ] {
         let got = agy(&dir, body).collect(&*FakeClock::new(NOW));
         assert_eq!(got.check.outcome, outcome, "{body}");
-        assert_eq!(got.check.stage.as_deref(), Some(stage), "{body}");
+        assert_eq!(got.check.failure_stage.as_deref(), Some(stage), "{body}");
         assert!(!format!("{got:?}").contains("ann"));
     }
 }
@@ -530,7 +530,7 @@ fn an_agy_that_hangs_is_stopped_with_what_it_started() {
     let started = Instant::now();
     let got = s.collect(&*FakeClock::new(NOW));
     assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(got.check.stage.as_deref(), Some("timeout"));
+    assert_eq!(got.check.failure_stage.as_deref(), Some("timeout"));
     let bg = fs::read_to_string(dir.path().join("bg.txt")).unwrap();
     std::thread::sleep(Duration::from_millis(100));
     let alive = std::process::Command::new("kill")

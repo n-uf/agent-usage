@@ -55,6 +55,19 @@ A record holds no address, name, path, prompt or credential. The outcomes `no_si
 `access_denied` are about one user's machine, not about the seat: a writer files them as
 `unavailable`, so that others know the source was just tried and not why it gave nothing.
 
+## Words on the wire
+
+| Member | Values |
+|---|---|
+| `windows[].state` | `active`; `idle` (nothing used since the last reset: no period runs, `resetsAt` is `null`); `inapplicable` (the plan has no such meter) |
+| `windows[].cadence.kind` | `rolling`, `fixed`, `calendar_month`, `steady` |
+| `windows[].refusal` | Only while the provider refuses use: `limit_reached`, `five_hour_limit`, `weekly_limit`, `out_of_credits`, `spend_limit_reached`, `plan_not_eligible`, `other`. A reader takes another word as `other`. |
+| `checks[].failureStage` | Where asking failed: `start`, `timeout`, `parse`, `identity`, ... |
+| `conflict` (result) | `capture_regression`, `conflicting_values` |
+
+Claude's `five_hour` (18000 s) and `weekly` (604800 s) meters, the models' own weeks included, are
+`fixed`. Every writer uses that: a cadence is part of what makes two observations one meter.
+
 ## Selecting
 
 For one seat, product, time and maximum age:
@@ -70,13 +83,13 @@ For one seat, product, time and maximum age:
 4. **Which period:** the one with the newest observation.
 5. **Which observation:** the newest one with `timeBasis: source` against the newest `capture`.
    The dated one wins unless the capture is later. A later capture wins if it shows more use or a
-   refusal. If it shows less use of an accumulating meter (`fixed`, `calendar_months`), the dated
+   refusal. If it shows less use of an accumulating meter (`fixed`, `calendar_month`), the dated
    one wins and the result says `capture_regression`. For the product `claude` the dated one also
    wins over a capture at most 60 seconds later. Otherwise the later capture wins.
 6. **Ties** at one moment go by source (`subscription_api`, `provider_api`, `status_line`,
    `claude_code`, `codex_sessions`, `antigravity_cli`, then by name), then to more use, then to a
    refusal, then by the entry's JSON text with sorted members. Two observations of one source and
-   moment that differ are a `value_conflict`.
+   moment that differ are `conflicting_values`.
 7. **Balances:** the newest, and no regression rule, since a top-up lowers what is used.
 8. **Checks:** the latest per source, in source-name order. At one moment a failure goes before a
    success, in the order `busy`, `access_denied`, `no_sign_in`, `no_plan`, `invalid_response`,
