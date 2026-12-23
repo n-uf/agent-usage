@@ -21,6 +21,7 @@ unsafe_code = "forbid"
 opt-level = "z"
 lto = true
 codegen-units = 1
+debug = false
 strip = true
 # Never "abort": the C ABI catches panics with catch_unwind, which needs unwinding.
 panic = "unwind"

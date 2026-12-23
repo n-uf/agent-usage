@@ -10,8 +10,9 @@
  *    JSON object and NEVER NULL. Release it with au_free(). A call that cannot be made
  *    (a NULL or non-UTF-8 argument, a request that is not what the call takes, a panic
  *    caught inside) returns {"error": "<words>", "kind": "<kind>"} instead of a result,
- *    kind being one of "badInput", "unknownOp", "noTransport", "internal". "noTransport":
- *    no host->http was given and this library has no transport of its own.
+ *    kind being one of "badInput", "unknownOp", "noTransport", "unsupported", "internal".
+ *    "noTransport": no host->http was given and this library has no transport of its own.
+ *    "unsupported": this library was built without that provider.
  *  - au_version() returns a static string: never NULL, never freed.
  *  - Time is an argument ("now", seconds since 1970): nothing here reads a clock.
  *  - The library never reads a credential. The host answers the credential callback with
@@ -57,6 +58,10 @@ void au_free(char *s);
  * is not covered by this library's compatibility promises: its members may change with any
  * release. "profile.parse" also answers "accountKeys" and "organizationKeys": the sorted member
  * names, never the values, of the profile reply's account and organization objects.
+ *
+ * "subscription.resolve", in a library built with the subscriptions feature (the consumer
+ * variant), resolves what was purchased and until when: a register of
+ * contract/v2/subscription.schema.json in, its $defs/result out.
  */
 char *au_eval(const char *op, const char *input_json);
 
@@ -303,7 +308,11 @@ char *au_claude_read(const char *request_json, const AuHost *host);
  *            "environment": { "HOME": "..." } }           optional base environment
  * Result:  { "outcome": "answered" | "timedOut" | "exited" | "couldNotStart",
  *            "usage", "noLimits", "account": {"email","organization"}, "stop",
- *            "exitStatus", "signaled" }
+ *            "exitStatus", "signaled",
+ *            "lockedWindows": [ { "id": "weekly", "scope": "all", "reason": "..."|null } ],
+ *                                                    limits Claude refuses to go past now
+ *            "rateLimitsAvailable": true|false|null } false: the account has no limits at all
+ * "configDir" may be a link to a folder of this user's that others cannot write to.
  */
 char *au_claude_ask(const char *request_json);
 
@@ -318,6 +327,84 @@ char *au_cache_read(const char *request_json);
 
 /* cl_audit's file-only places for `claude`: { "home" } -> { "path": <text>|null }. */
 char *au_find_claude(const char *request_json);
+
+/* ---- the v2 exchange --------------------------------------------------------------- */
+
+/*
+ * Programs that share readings through files of their own (contract/v2/README.md): each writes
+ * under its own root and may read its peers'. None of these calls takes a token or a callback,
+ * and none reads a credential. Every request and answer is a JSON object, as above, and the rules
+ * of the boundary hold. A provider this library was not built with is "kind": "unsupported".
+ *
+ * Paths in a request are absolute. "home" is always optional: without it the home folder comes
+ * from the user database, never from $HOME.
+ */
+
+/* The providers in this library: { "providers": [ { "vendor": "anthropic", "product": "claude",
+ * "source": "claude_code", "passive": false, "verifiedIdentity": true }, ... ] }. */
+char *au_providers(void);
+
+/*
+ * What there is of those providers' products on this machine, from files alone. Starts nothing.
+ * { "home" } -> { "sources": [ { ...as in au_providers(), "folder": "~/.claude-work",
+ * "seatKey": "anthropic/s-..." | null } ] }. "folder" may be a private name: for this user's
+ * eyes, never for a record.
+ */
+char *au_discover(const char *request_json);
+
+/*
+ * { "vendor", "accountId", "organizationId" }               a vendor's stable ids
+ * { "kind": "local", "vendor", "product", "profile" }       this machine's profile, no ids known
+ * { "kind": "named", "vendor", "slug" }                     a name the operator chose
+ *   -> { "seatKey": "anthropic/s-9de432187002a1d3" }
+ * A key says that two readings are of one seat. It proves nothing about who sent one.
+ */
+char *au_v2_seat_key(const char *request_json);
+
+/*
+ * What is known now. Files only: no lock, no vendor call, no folder made.
+ * Request: { "now": 1800000000, "seatKey", "product",   required
+ *            "maxAgeSecs": 300, "ownerRoot": "/path", "peerRoots": ["/path", ...] }
+ * Result:  contract/v2/result.schema.json. "snapshot" is null when nothing can be shown.
+ */
+char *au_v2_peek(const char *request_json);
+
+/*
+ * Publishes a measurement the host already has. No vendor call.
+ * Request: { "now", "ownerRoot", "record": <contract/v2/record.schema.json>,
+ *            "identity": { "verifiedSeatKey": "..." }          the host verified it itself
+ *                     or { "claudeConfigDir": "/path" | null } the folder must name the seat }
+ * Result:  { "published": true } or { "published": false, "reason": "identity_changed" |
+ *            "newer_format" | "invalid_record" | "store_unavailable" }
+ * The identity is looked at again right before the new record takes the old one's place.
+ */
+char *au_v2_observe(const char *request_json);
+
+/*
+ * Asks one source, once among all of this user's programs that want the same seat: the others
+ * wait for it and use what it found. A provider's busy deadline holds for "manual" too.
+ * Request: { "now", "ownerRoot",                        required
+ *            "peerRoots": [...], "maxAgeSecs": 300, "manual": false,
+ *            "waitSecs": 30,                            for another program that is asking
+ *            "timeoutSecs": 30,                         for the source itself
+ *            "seatKey": "...",                          optional: refuse if the source is another's
+ *            "source": { "kind": "claude_code", "claude": "/path", "configDir": "/path" | null }
+ *                   or { "kind": "codex_sessions", "folder": "/path" }
+ *                   or { "kind": "antigravity_cli", "agy": "/path" } }
+ * Result:  as au_v2_peek(), with "refresh" saying what was done, "published", and "degraded" when
+ *          callers could not be coordinated or the evidence not shared. Without a "source" (then
+ *          "seatKey" and "product" are required) nothing is asked: "refresh": "no_source". When
+ *          the account could not be verified "seatKey" is null and nothing was written: show the
+ *          reading locally, and do not compare or share it.
+ */
+char *au_v2_refresh(const char *request_json);
+
+/*
+ * The seat a Claude Code folder is signed in to: { "configDir": "/path" | null } ->
+ * { "seatKey": "..." | null, "problem": null | "no_record" | "missing_account_id" |
+ *   "missing_organization_id" | "invalid_id" }. Neither the ids nor the address are in it.
+ */
+char *au_claude_folder_identity(const char *request_json);
 
 #ifdef __cplusplus
 }

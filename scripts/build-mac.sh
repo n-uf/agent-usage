@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # Builds libagent_usage.a for macOS (arm64, deployment target 13.0) and puts it, the header and
-# the module map in dist/mac/, with the library's sha256. This is what cl_audit vendors.
+# the module map in a folder under dist/, with the library's sha256.
 #
-#   scripts/build-mac.sh
+#   AGENT_USAGE_VARIANT=minimal  scripts/build-mac.sh   # dist/mac-minimal/
+#   AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh   # dist/mac-consumer/
+#   scripts/build-mac.sh                                # dist/mac/, the consumer variant
+#
+# minimal    Claude alone. For an app that wants one product's limits and little weight.
+# consumer   Claude, Codex, Antigravity, and the subscription register ("subscription.resolve").
+#
+# Both have every function of the header and nothing else differs. Without a variant the result
+# goes where it always went, dist/mac/, which is what cl_audit vendors.
 #
 # The library is built without the `http` feature: the host (a Swift app, say) supplies the
 # transport through the `AuHost.http` callback, so no TLS stack, no certificate roots and no
@@ -20,7 +28,12 @@ cd "$root"
 
 export MACOSX_DEPLOYMENT_TARGET=13.0
 target=aarch64-apple-darwin
-out="$root/dist/mac"
+case "${AGENT_USAGE_VARIANT:-}" in
+    minimal) out="$root/dist/mac-minimal"; feature_list=(provider-claude) ;;
+    consumer) out="$root/dist/mac-consumer"; feature_list=(consumer-providers subscriptions) ;;
+    "") out="$root/dist/mac"; feature_list=(consumer-providers subscriptions) ;;
+    *) echo "build-mac: AGENT_USAGE_VARIANT is minimal or consumer, not \"$AGENT_USAGE_VARIANT\"" >&2; exit 64 ;;
+esac
 
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
 case "$target_dir" in /*) ;; *) target_dir="$root/$target_dir" ;; esac
@@ -38,10 +51,11 @@ cmap="-ffile-prefix-map=$root=/agent-usage -ffile-prefix-map=$cargo_home=/cargo 
 case "$target_dir" in "$root"/*) ;; *) cmap="$cmap -ffile-prefix-map=$target_dir=/target" ;; esac
 export CFLAGS_aarch64_apple_darwin="${CFLAGS_aarch64_apple_darwin:-} $cmap"
 
-features=()
-if [ -n "${AGENT_USAGE_FEATURES:-}" ]; then features=(--features "agent-usage-ffi/${AGENT_USAGE_FEATURES}"); fi
+if [ -n "${AGENT_USAGE_FEATURES:-}" ]; then feature_list+=("$AGENT_USAGE_FEATURES"); fi
+features="$(printf 'agent-usage-ffi/%s,' "${feature_list[@]}")"
 
-cargo build --release --locked -p agent-usage-ffi --target "$target" ${features[@]+"${features[@]}"}
+cargo build --release --locked -p agent-usage-ffi --target "$target" \
+    --no-default-features --features "${features%,}"
 
 lib="$target_dir/$target/release/libagent_usage.a"
 [ -f "$lib" ] || { echo "build-mac: $lib was not built" >&2; exit 1; }
@@ -49,6 +63,11 @@ lib="$target_dir/$target/release/libagent_usage.a"
 rm -rf "$out"
 mkdir -p "$out"
 cp "$lib" "$out/libagent_usage.a"
+# The profile has no debug information of ours, but the standard library's own comes along in
+# the archive (over 20 MB of it). -S takes the debugging symbols out and leaves the ones a host
+# links against; panics still unwind, which needs none of it.
+# (ZERO_AR_DATE: no time of day in the archive, so that the same source gives the same sha256)
+ZERO_AR_DATE=1 strip -S "$out/libagent_usage.a"
 cp crates/agent-usage-ffi/include/agent_usage.h "$out/agent_usage.h"
 cp crates/agent-usage-ffi/include/module.modulemap "$out/module.modulemap"
 
@@ -96,6 +115,9 @@ minos="$(awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}' <<<"$load_comm
 echo "minos: ${minos:-unknown}"
 [ "${minos:-}" = "13.0" ] || { echo "build-mac: expected minos 13.0" >&2; exit 1; }
 
+# the debugging symbols are gone
+if grep -E 'sectname __debug_' <<<"$load_commands" >/dev/null; then die "the library still holds debug sections"; fi
+
 size="$(stat -f %z "$out/libagent_usage.a")"
-echo "libagent_usage.a: $size bytes"
+echo "libagent_usage.a (${out#"$root"/}): $size bytes"
 shasum -a 256 "$out/libagent_usage.a" "$out/agent_usage.h" "$out/module.modulemap"
