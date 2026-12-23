@@ -1,0 +1,6159 @@
+{
+  "format": 1,
+  "describes": "Selecting from the records of several writers. Every case gives the same expected result for every order of its inputs. origin own is the reader's own record, peer another program's. All data is invented.",
+  "cases": [
+    {
+      "name": "Two writers",
+      "rule": "The three-minute-old figure wins over an older one, and the later empty answer stays visible.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "54",
+                "limit": "100",
+                "remaining": "46",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T06:57:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "empty",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "empty",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          },
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Only Claude Code, two writers",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "54",
+                "limit": "100",
+                "remaining": "46",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T06:57:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "empty",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "empty",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "An accumulating weekly allowance, older cached usage reappears",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "54",
+                "limit": "100",
+                "remaining": "46",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "empty",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "fixed",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh",
+              "conflict": "capture_regression"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "empty",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          },
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested",
+        "conflict": "capture_regression",
+        "automatedActionAllowed": false
+      }
+    },
+    {
+      "name": "A CLI capture exactly sixty seconds later, same allowance used",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:01:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "empty",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "empty",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          },
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A CLI capture within sixty seconds shows higher use",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "66",
+                "limit": "100",
+                "remaining": "34",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:45Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "empty",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "66",
+              "limit": "100",
+              "remaining": "34",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:45Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 135,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "empty",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          },
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A CLI capture sixty-one seconds later replaces the source",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:01:01Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:01:01Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 119,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A CLI capture within sixty seconds shows a refusal",
+      "rule": "An explicit restriction counts even when the use is the same.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "locked": true,
+                "lockedReason": "weekly_limit",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:30Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "locked": true,
+              "lockedReason": "weekly_limit",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:30Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 150,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A sliding window can decrease",
+      "rule": "The regression rule is for accumulating meters only.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "54",
+                "limit": "100",
+                "remaining": "46",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "54",
+              "limit": "100",
+              "remaining": "46",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "The sixty-second preference is Claude's",
+      "seatKey": "openai/s-8c26cb906c1d4423",
+      "product": "codex",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "50",
+                "limit": "100",
+                "remaining": "50",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "50",
+                "limit": "100",
+                "remaining": "50",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:30Z",
+                "timeBasis": "capture",
+                "source": "codex_sessions"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "openai/s-8c26cb906c1d4423",
+        "product": "codex",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "50",
+              "limit": "100",
+              "remaining": "50",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:30Z",
+              "timeBasis": "capture",
+              "source": "codex_sessions",
+              "ageSeconds": 150,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A later figure of the source corrects an earlier one",
+      "rule": "The source may go back on its own figure.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "40",
+                "limit": "100",
+                "remaining": "60",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "fixed",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "40",
+              "limit": "100",
+              "remaining": "60",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Less use in another period is no regression",
+      "rule": "Two different periods are never compared.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-23T09:30:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "3",
+                "limit": "100",
+                "remaining": "97",
+                "resetsAt": "2026-12-30T09:30:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "fixed",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "3",
+              "limit": "100",
+              "remaining": "97",
+              "resetsAt": "2026-12-30T09:30:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "The regression rule has no time limit",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T06:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "54",
+                "limit": "100",
+                "remaining": "46",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "fixed",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T06:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 10980,
+              "freshness": "stale",
+              "conflict": "capture_regression"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested",
+        "conflict": "capture_regression",
+        "automatedActionAllowed": false
+      }
+    },
+    {
+      "name": "Two equally credible values disagree",
+      "rule": "The higher use is shown, and nobody acts on it.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "70",
+                "limit": "100",
+                "remaining": "30",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "70",
+              "limit": "100",
+              "remaining": "30",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh",
+              "conflict": "value_conflict"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested",
+        "conflict": "value_conflict",
+        "automatedActionAllowed": false
+      }
+    },
+    {
+      "name": "At the maximum age a value is stale",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T08:58:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T08:58:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 300,
+              "freshness": "stale"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "One second before it is fresh",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T08:58:01Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T08:58:01Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 299,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "An age is in whole seconds, rounded down",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T08:59:59.250Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T08:59:59.250Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Five seconds ahead is another writer's clock",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:03:05Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:03:05Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:03:05Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 0,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:03:05Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "More than five seconds ahead does not count",
+      "rule": "Neither the observation nor the check: a wrong clock can neither win nor stop collection.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "5",
+                "limit": "100",
+                "remaining": "95",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:03:06Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:03:06Z",
+                "nextTryAt": "2026-12-23T09:10:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A period that has reset is gone",
+      "rule": "No full allowance is inferred from a passed reset.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-23T09:03:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A period ends at its earliest reset",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-23T09:02:58Z",
+                "observedAt": "2026-12-23T09:01:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "80",
+                "limit": "100",
+                "remaining": "20",
+                "resetsAt": "2026-12-23T09:03:02Z",
+                "observedAt": "2026-12-23T09:02:30Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Resets five seconds apart are one period",
+      "rule": "The original reset is kept.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "60",
+                "limit": "100",
+                "remaining": "40",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "60",
+                "limit": "100",
+                "remaining": "40",
+                "resetsAt": "2026-12-24T09:00:05Z",
+                "observedAt": "2026-12-23T09:00:30Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "60",
+              "limit": "100",
+              "remaining": "40",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Resets more than five seconds apart are two",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "60",
+                "limit": "100",
+                "remaining": "40",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "60",
+                "limit": "100",
+                "remaining": "40",
+                "resetsAt": "2026-12-24T09:00:05.001Z",
+                "observedAt": "2026-12-23T09:00:30Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "60",
+              "limit": "100",
+              "remaining": "40",
+              "resetsAt": "2026-12-24T09:00:05.001Z",
+              "observedAt": "2026-12-23T09:00:30Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 150,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A chain of close resets does not stretch a period",
+      "rule": "The third is four seconds from the second and eight from the first, so it is a period of its own, and the only one still running.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "60",
+                "limit": "100",
+                "remaining": "40",
+                "resetsAt": "2026-12-23T09:02:57Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "61",
+                "limit": "100",
+                "remaining": "39",
+                "resetsAt": "2026-12-23T09:03:01Z",
+                "observedAt": "2026-12-23T09:00:10Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "20",
+                "limit": "100",
+                "remaining": "80",
+                "resetsAt": "2026-12-23T09:03:05Z",
+                "observedAt": "2026-12-23T09:00:20Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "20",
+              "limit": "100",
+              "remaining": "80",
+              "resetsAt": "2026-12-23T09:03:05Z",
+              "observedAt": "2026-12-23T09:00:20Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 160,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "The issuer's period id outranks the reset",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "30",
+                "limit": "100",
+                "remaining": "70",
+                "periodId": "period-7",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "31",
+                "limit": "100",
+                "remaining": "69",
+                "periodId": "period-7",
+                "resetsAt": "2026-12-24T09:04:00Z",
+                "observedAt": "2026-12-23T09:01:00Z",
+                "timeBasis": "source",
+                "source": "provider_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "31",
+              "limit": "100",
+              "remaining": "69",
+              "periodId": "period-7",
+              "resetsAt": "2026-12-24T09:04:00Z",
+              "observedAt": "2026-12-23T09:01:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 120,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A running meter without a known reset is shown for a while",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 900,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "44",
+                "limit": "100",
+                "remaining": "56",
+                "observedAt": "2026-12-23T08:59:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "44",
+              "limit": "100",
+              "remaining": "56",
+              "observedAt": "2026-12-23T08:59:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 240,
+              "freshness": "fresh",
+              "displayOnly": true
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested",
+        "automatedActionAllowed": false
+      }
+    },
+    {
+      "name": "But for five minutes at most",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 900,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "44",
+                "limit": "100",
+                "remaining": "56",
+                "observedAt": "2026-12-23T08:58:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Or for the caller's maximum age, when that is shorter",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 60,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "44",
+                "limit": "100",
+                "remaining": "56",
+                "observedAt": "2026-12-23T09:01:30Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "It never replaces a period that is known",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "90",
+                "limit": "100",
+                "remaining": "10",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A monthly plan has one meter",
+      "rule": "No short window is invented.",
+      "seatKey": "openai/s-8c26cb906c1d4423",
+      "product": "codex",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [
+              {
+                "id": "monthly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "calendar_months",
+                  "months": 1,
+                  "zone": "UTC"
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "41.5",
+                "limit": "100",
+                "remaining": "58.5",
+                "resetsAt": "2027-01-01T00:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "openai/s-8c26cb906c1d4423",
+        "product": "codex",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "monthly",
+              "scope": "all",
+              "cadence": {
+                "kind": "calendar_months",
+                "months": 1,
+                "zone": "UTC"
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "41.5",
+              "limit": "100",
+              "remaining": "58.5",
+              "resetsAt": "2027-01-01T00:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "An idle window has no reset and is no unknown one",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "five_hour",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 18000
+                },
+                "state": "idle_unstarted",
+                "unit": "percent",
+                "used": "0",
+                "limit": "100",
+                "remaining": "100",
+                "resetsAt": null,
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "five_hour",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 18000
+              },
+              "state": "idle_unstarted",
+              "unit": "percent",
+              "used": "0",
+              "limit": "100",
+              "remaining": "100",
+              "resetsAt": null,
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A meter the plan no longer has retires the older reading",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "five_hour",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 18000
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "80",
+                "limit": "100",
+                "remaining": "20",
+                "resetsAt": "2026-12-23T12:00:00Z",
+                "observedAt": "2026-12-23T08:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "five_hour",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 18000
+                },
+                "state": "not_applicable",
+                "unit": "percent",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "five_hour",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 18000
+              },
+              "state": "not_applicable",
+              "unit": "percent",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A meter that was only left out keeps its old time",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "five_hour",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 18000
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "80",
+                "limit": "100",
+                "remaining": "20",
+                "resetsAt": "2026-12-23T12:00:00Z",
+                "observedAt": "2026-12-23T08:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "five_hour",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 18000
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "80",
+              "limit": "100",
+              "remaining": "20",
+              "resetsAt": "2026-12-23T12:00:00Z",
+              "observedAt": "2026-12-23T08:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 3780,
+              "freshness": "stale"
+            },
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Scopes, units, a steady meter and no cap stay apart",
+      "rule": "A quantity that is not known is absent, and an explicit zero stays.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "model:sonnet",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "12",
+                "limit": "100",
+                "remaining": "88",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "compute",
+                "scope": "all",
+                "cadence": {
+                  "kind": "steady"
+                },
+                "state": "active",
+                "unit": "hours",
+                "used": "3.25",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "requests",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 86400
+                },
+                "state": "active",
+                "unit": "requests",
+                "used": "0",
+                "unlimited": true,
+                "resetsAt": "2026-12-24T00:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "compute",
+              "scope": "all",
+              "cadence": {
+                "kind": "steady"
+              },
+              "state": "active",
+              "unit": "hours",
+              "used": "3.25",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            },
+            {
+              "id": "requests",
+              "scope": "all",
+              "cadence": {
+                "kind": "fixed",
+                "seconds": 86400
+              },
+              "state": "active",
+              "unit": "requests",
+              "used": "0",
+              "unlimited": true,
+              "resetsAt": "2026-12-24T00:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            },
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            },
+            {
+              "id": "weekly",
+              "scope": "model:sonnet",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "12",
+              "limit": "100",
+              "remaining": "88",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Two cadences of one meter are two meters",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "fixed",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "10",
+                "limit": "100",
+                "remaining": "90",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            },
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "fixed",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "10",
+              "limit": "100",
+              "remaining": "90",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A balance that went down was topped up",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [
+              {
+                "id": "extra_usage",
+                "scope": "all",
+                "unit": "money",
+                "currency": "USD",
+                "used": "40.00",
+                "limit": "50.00",
+                "remaining": "10.00",
+                "enabled": true,
+                "exhausted": false,
+                "observedAt": "2026-12-23T08:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [
+              {
+                "id": "extra_usage",
+                "scope": "all",
+                "unit": "money",
+                "currency": "USD",
+                "used": "4.20",
+                "limit": "50.00",
+                "remaining": "45.80",
+                "enabled": true,
+                "exhausted": false,
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [],
+          "credits": [
+            {
+              "id": "extra_usage",
+              "scope": "all",
+              "unit": "money",
+              "currency": "USD",
+              "used": "4.20",
+              "limit": "50.00",
+              "remaining": "45.80",
+              "enabled": true,
+              "exhausted": false,
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          ]
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A balance that expired is gone",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [
+              {
+                "id": "promo",
+                "scope": "all",
+                "unit": "money",
+                "currency": "USD",
+                "used": "40.00",
+                "limit": "50.00",
+                "remaining": "10.00",
+                "enabled": true,
+                "exhausted": false,
+                "observedAt": "2026-12-23T08:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api",
+                "expiresAt": "2026-12-23T09:03:00Z"
+              }
+            ],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A passive observation found again today",
+      "rule": "The scan is a minute old and the value four days: neither clock moves the other.",
+      "seatKey": "openai/s-8c26cb906c1d4423",
+      "product": "codex",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-25T09:00:00Z",
+                "observedAt": "2026-12-19T09:00:00Z",
+                "timeBasis": "source",
+                "source": "codex_sessions"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "codex_sessions",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "openai/s-8c26cb906c1d4423",
+        "product": "codex",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "35",
+              "limit": "100",
+              "remaining": "65",
+              "resetsAt": "2026-12-25T09:00:00Z",
+              "observedAt": "2026-12-19T09:00:00Z",
+              "timeBasis": "source",
+              "source": "codex_sessions",
+              "ageSeconds": 345780,
+              "freshness": "stale"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "codex_sessions",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Another organization of the login is another seat",
+      "rule": "Neither its value nor its checks.",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-632dcbac7b520003",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "5",
+                "limit": "100",
+                "remaining": "95",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "And has its own limits",
+      "seatKey": "anthropic/s-632dcbac7b520003",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-632dcbac7b520003",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "5",
+                "limit": "100",
+                "remaining": "95",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-632dcbac7b520003",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "5",
+              "limit": "100",
+              "remaining": "95",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:02:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Another product of the seat is another record",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude-desktop",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude-desktop",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A record that does not say whose it is, is refused",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/unknown",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A local identity takes nothing from other programs",
+      "rule": "And nobody acts on it by itself.",
+      "seatKey": "google/local-edfe66d90b5c9017",
+      "product": "antigravity",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "own",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "google",
+            "product": "antigravity",
+            "seatKey": "google/local-edfe66d90b5c9017",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "group:gemini",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "9",
+                "limit": "100",
+                "remaining": "91",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "capture",
+                "source": "antigravity_cli"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "google",
+            "product": "antigravity",
+            "seatKey": "google/local-edfe66d90b5c9017",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "group:gemini",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "50",
+                "limit": "100",
+                "remaining": "50",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "capture",
+                "source": "antigravity_cli"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "google/local-edfe66d90b5c9017",
+        "product": "antigravity",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "group:gemini",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "9",
+              "limit": "100",
+              "remaining": "91",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "capture",
+              "source": "antigravity_cli",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested",
+        "automatedActionAllowed": false
+      }
+    },
+    {
+      "name": "A record of another version is skipped",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 3,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 1,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "54",
+                "limit": "100",
+                "remaining": "46",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T06:57:00Z",
+                "timeBasis": "capture",
+                "source": "claude_code"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "claude_code",
+                "outcome": "empty",
+                "checkedAt": "2026-12-23T09:03:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "54",
+              "limit": "100",
+              "remaining": "46",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T06:57:00Z",
+              "timeBasis": "capture",
+              "source": "claude_code",
+              "ageSeconds": 7560,
+              "freshness": "stale"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "empty",
+            "checkedAt": "2026-12-23T09:03:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A member nobody knows is ignored and not passed on",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api",
+                "shade": "ignored"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z",
+                "detail": "ignored"
+              }
+            ],
+            "note": "ignored"
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "62",
+              "limit": "100",
+              "remaining": "38",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "An entry that is not valid leaves its neighbours",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": 62,
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "a b",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "-1",
+                "limit": "100",
+                "remaining": "101",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "40",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "1e2",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "yesterday",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "paused",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "lunar"
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "money",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              },
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "62",
+                "limit": "100",
+                "remaining": "38",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source"
+              },
+              {
+                "id": "weekly",
+                "scope": "model:sonnet",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "12",
+                "limit": "100",
+                "remaining": "88",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "fine",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              },
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "model:sonnet",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "12",
+              "limit": "100",
+              "remaining": "88",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Past a limit nothing remains, and the use is kept",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "142.5",
+                "limit": "100",
+                "remaining": "0",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "subscription_api"
+              }
+            ],
+            "credits": [],
+            "checks": []
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "142.5",
+              "limit": "100",
+              "remaining": "0",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "subscription_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Simultaneous checks: the failure, and a busy deadline",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "offline",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:02:00Z",
+                "nextTryAt": "2026-12-23T09:06:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "busy",
+            "checkedAt": "2026-12-23T09:02:00Z",
+            "nextTryAt": "2026-12-23T09:06:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Simultaneous failures have one order",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "unavailable",
+                "checkedAt": "2026-12-23T09:02:00Z",
+                "stage": "timeout"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "offline",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "unavailable",
+                "checkedAt": "2026-12-23T09:02:00Z",
+                "stage": "start"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "offline",
+            "checkedAt": "2026-12-23T09:02:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A busy deadline outlives a later failure",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:00:00Z",
+                "nextTryAt": "2026-12-23T09:08:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "offline",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "offline",
+            "checkedAt": "2026-12-23T09:02:00Z",
+            "nextTryAt": "2026-12-23T09:08:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A later success ends it",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:00:00Z",
+                "nextTryAt": "2026-12-23T09:08:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:02:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Another program's success does not end this writer's own",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "own",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:00:00Z",
+                "nextTryAt": "2026-12-23T09:08:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:02:00Z",
+            "nextTryAt": "2026-12-23T09:08:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A peer's deadline counts for ten minutes from its check",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:00:00Z",
+                "nextTryAt": "2026-12-23T11:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "busy",
+            "checkedAt": "2026-12-23T09:00:00Z",
+            "nextTryAt": "2026-12-23T09:10:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "After which it is over, whatever it said",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T08:53:00Z",
+                "nextTryAt": "2026-12-23T11:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "busy",
+            "checkedAt": "2026-12-23T08:53:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "The writer's own is honored in full",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "own",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T08:53:00Z",
+                "nextTryAt": "2026-12-23T11:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "busy",
+            "checkedAt": "2026-12-23T08:53:00Z",
+            "nextTryAt": "2026-12-23T11:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "The latest of several deadlines holds",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:00:00Z",
+                "nextTryAt": "2026-12-23T09:09:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:01:00Z",
+                "nextTryAt": "2026-12-23T09:05:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "busy",
+            "checkedAt": "2026-12-23T09:01:00Z",
+            "nextTryAt": "2026-12-23T09:09:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A deadline of the whole quota domain says so",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "busy",
+                "checkedAt": "2026-12-23T09:01:00Z",
+                "nextTryAt": "2026-12-23T09:05:00Z",
+                "throttleScope": "quota_domain"
+              },
+              {
+                "source": "claude_code",
+                "outcome": "ok",
+                "checkedAt": "2026-12-23T09:01:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "claude_code",
+            "outcome": "ok",
+            "checkedAt": "2026-12-23T09:01:00Z"
+          },
+          {
+            "source": "subscription_api",
+            "outcome": "busy",
+            "checkedAt": "2026-12-23T09:01:00Z",
+            "nextTryAt": "2026-12-23T09:05:00Z",
+            "throttleScope": "quota_domain"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Another program's trouble with access is not this user's",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "own",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "no_plan",
+                "checkedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "no_sign_in",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              },
+              {
+                "source": "claude_code",
+                "outcome": "access_denied",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "no_plan",
+            "checkedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "This user's own is",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "own",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "windows": [],
+            "credits": [],
+            "checks": [
+              {
+                "source": "subscription_api",
+                "outcome": "no_sign_in",
+                "checkedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [
+          {
+            "source": "subscription_api",
+            "outcome": "no_sign_in",
+            "checkedAt": "2026-12-23T09:02:00Z"
+          }
+        ],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "Nothing at all",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "anthropic/s-9de432187002a1d3",
+        "product": "claude",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": null,
+        "checks": [],
+        "refresh": "not_requested"
+      }
+    },
+    {
+      "name": "A pool two writers judge differently is only suspected",
+      "seatKey": "openai/s-8c26cb906c1d4423",
+      "product": "codex",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api"
+              }
+            ],
+            "credits": [],
+            "checks": [],
+            "pool": {
+              "id": "pool-example",
+              "basis": "verified"
+            }
+          }
+        },
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [],
+            "credits": [],
+            "checks": [],
+            "pool": {
+              "id": "pool-example",
+              "basis": "suspected"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "openai/s-8c26cb906c1d4423",
+        "product": "codex",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "35",
+              "limit": "100",
+              "remaining": "65",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested",
+        "pool": {
+          "id": "pool-example",
+          "basis": "suspected"
+        }
+      }
+    },
+    {
+      "name": "A verified pool is passed on",
+      "seatKey": "openai/s-8c26cb906c1d4423",
+      "product": "codex",
+      "asOf": "2026-12-23T09:03:00Z",
+      "maxAgeSeconds": 300,
+      "inputs": [
+        {
+          "origin": "peer",
+          "record": {
+            "schemaVersion": 2,
+            "producerVersion": "0.2.0-example",
+            "vendor": "openai",
+            "product": "codex",
+            "seatKey": "openai/s-8c26cb906c1d4423",
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api"
+              }
+            ],
+            "credits": [],
+            "checks": [],
+            "pool": {
+              "id": "pool-example",
+              "basis": "verified"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "seatKey": "openai/s-8c26cb906c1d4423",
+        "product": "codex",
+        "asOf": "2026-12-23T09:03:00Z",
+        "snapshot": {
+          "windows": [
+            {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "35",
+              "limit": "100",
+              "remaining": "65",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          ],
+          "credits": []
+        },
+        "checks": [],
+        "refresh": "not_requested",
+        "pool": {
+          "id": "pool-example",
+          "basis": "verified"
+        }
+      }
+    }
+  ],
+  "pools": [
+    {
+      "name": "A verified pool is counted once",
+      "rule": "The product that measured it last speaks for it.",
+      "results": [
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "codex",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 180,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested",
+          "pool": {
+            "id": "pool-example",
+            "basis": "verified"
+          }
+        },
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "chat",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "36",
+                "limit": "100",
+                "remaining": "64",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 60,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested",
+          "pool": {
+            "id": "pool-example",
+            "basis": "verified"
+          }
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "meters": [
+          {
+            "pool": "pool-example",
+            "products": [
+              "chat",
+              "codex"
+            ],
+            "window": {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "36",
+              "limit": "100",
+              "remaining": "64",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          }
+        ],
+        "coverage": "complete",
+        "excluded": []
+      }
+    },
+    {
+      "name": "A suspected pool is left out and said so",
+      "results": [
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "codex",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 180,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested",
+          "pool": {
+            "id": "pool-example",
+            "basis": "suspected"
+          }
+        },
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "api",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "36",
+                "limit": "100",
+                "remaining": "64",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 60,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested"
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "meters": [
+          {
+            "products": [
+              "api"
+            ],
+            "window": {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "36",
+              "limit": "100",
+              "remaining": "64",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          }
+        ],
+        "coverage": "incomplete",
+        "excluded": [
+          "codex"
+        ]
+      }
+    },
+    {
+      "name": "Separate allowances stay separate",
+      "results": [
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "codex",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 180,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested"
+        },
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "chat",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "36",
+                "limit": "100",
+                "remaining": "64",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:02:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 60,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested"
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "meters": [
+          {
+            "products": [
+              "chat"
+            ],
+            "window": {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "36",
+              "limit": "100",
+              "remaining": "64",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:02:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 60,
+              "freshness": "fresh"
+            }
+          },
+          {
+            "products": [
+              "codex"
+            ],
+            "window": {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "35",
+              "limit": "100",
+              "remaining": "65",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          }
+        ],
+        "coverage": "complete",
+        "excluded": []
+      }
+    },
+    {
+      "name": "A product without a reading leaves the total incomplete",
+      "results": [
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "codex",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": {
+            "windows": [
+              {
+                "id": "weekly",
+                "scope": "all",
+                "cadence": {
+                  "kind": "rolling",
+                  "seconds": 604800
+                },
+                "state": "active",
+                "unit": "percent",
+                "used": "35",
+                "limit": "100",
+                "remaining": "65",
+                "resetsAt": "2026-12-24T09:00:00Z",
+                "observedAt": "2026-12-23T09:00:00Z",
+                "timeBasis": "source",
+                "source": "provider_api",
+                "ageSeconds": 180,
+                "freshness": "fresh"
+              }
+            ],
+            "credits": []
+          },
+          "checks": [],
+          "refresh": "not_requested",
+          "pool": {
+            "id": "pool-example",
+            "basis": "verified"
+          }
+        },
+        {
+          "resultVersion": 1,
+          "seatKey": "openai/s-8c26cb906c1d4423",
+          "product": "chat",
+          "asOf": "2026-12-23T09:03:00Z",
+          "snapshot": null,
+          "checks": [],
+          "refresh": "not_requested"
+        }
+      ],
+      "expected": {
+        "resultVersion": 1,
+        "meters": [
+          {
+            "pool": "pool-example",
+            "products": [
+              "codex"
+            ],
+            "window": {
+              "id": "weekly",
+              "scope": "all",
+              "cadence": {
+                "kind": "rolling",
+                "seconds": 604800
+              },
+              "state": "active",
+              "unit": "percent",
+              "used": "35",
+              "limit": "100",
+              "remaining": "65",
+              "resetsAt": "2026-12-24T09:00:00Z",
+              "observedAt": "2026-12-23T09:00:00Z",
+              "timeBasis": "source",
+              "source": "provider_api",
+              "ageSeconds": 180,
+              "freshness": "fresh"
+            }
+          }
+        ],
+        "coverage": "incomplete",
+        "excluded": []
+      }
+    }
+  ]
+}

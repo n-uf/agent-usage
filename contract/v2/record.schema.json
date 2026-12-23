@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record.schema.json",
+  "title": "Usage record, version 2",
+  "description": "What one writer knows about one seat and product. The members here are the allow-list for writers. A reader ignores members it does not know, drops an entry that is not valid and keeps its neighbours, and refuses another schemaVersion.",
+  "type": "object",
+  "required": ["schemaVersion", "producerVersion", "vendor", "product", "seatKey", "windows", "credits", "checks"],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "producerVersion": { "type": "string", "pattern": "^[0-9][0-9A-Za-z.+-]{0,63}$" },
+    "vendor": { "$ref": "#/$defs/slug" },
+    "product": { "$ref": "#/$defs/slug" },
+    "seatKey": { "$ref": "#/$defs/seatKey" },
+    "windows": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/window" } },
+    "credits": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/credit" } },
+    "checks": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/check" } },
+    "pool": { "$ref": "#/$defs/pool" }
+  },
+  "$defs": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+    "token": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:-]{0,63}$" },
+    "word": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_]{0,47}$" },
+    "seatKey": {
+      "description": "Opaque. s-: from the vendor's stable ids. local-: from this machine, never compared or exported. named-: chosen by the operator.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}/(s-[0-9a-f]{16}|local-[0-9a-f]{16}|named-[a-z0-9][a-z0-9-]{0,31})$"
+    },
+    "instant": {
+      "description": "UTC, with the precision its source gave. A re-read never changes it.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "quantity": {
+      "description": "An exact decimal. A quantity that is not known is absent, never \"0\".",
+      "type": "string",
+      "maxLength": 48,
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,30})?$"
+    },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "timeBasis": {
+      "description": "source: the producer dated the measurement. capture: only its receipt is known.",
+      "enum": ["source", "capture"]
+    },
+    "cadence": {
+      "oneOf": [
+        {
+          "description": "Use may go down as old use leaves the window.",
+          "type": "object",
+          "required": ["kind", "seconds"],
+          "properties": { "kind": { "const": "rolling" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 316224000 } }
+        },
+        {
+          "description": "Use only accumulates until the reset.",
+          "type": "object",
+          "required": ["kind", "seconds"],
+          "properties": { "kind": { "const": "fixed" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 316224000 } }
+        },
+        {
+          "description": "Whole months in a known zone. Accumulates.",
+          "type": "object",
+          "required": ["kind", "months", "zone"],
+          "properties": {
+            "kind": { "const": "calendar_months" },
+            "months": { "type": "integer", "minimum": 1, "maximum": 120 },
+            "zone": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$" }
+          }
+        },
+        {
+          "description": "Does not reset.",
+          "type": "object",
+          "required": ["kind"],
+          "properties": { "kind": { "const": "steady" } }
+        }
+      ]
+    },
+    "window": {
+      "description": "One meter as one source saw it. When used, limit and remaining are all given they reconcile: used + remaining = limit, or the limit is exceeded and remaining is \"0\".",
+      "type": "object",
+      "required": ["id", "scope", "cadence", "state", "unit", "observedAt", "timeBasis", "source"],
+      "properties": {
+        "id": { "$ref": "#/$defs/token" },
+        "scope": {
+          "description": "all, model:<name>, group:<name>, or a named allowance.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.:-]{0,95}$"
+        },
+        "cadence": { "$ref": "#/$defs/cadence" },
+        "state": {
+          "description": "idle_unstarted: nothing used since the last reset, so no period runs and resetsAt is null. not_applicable: the source says the plan has no such meter; no quantity is given.",
+          "enum": ["active", "idle_unstarted", "not_applicable"]
+        },
+        "unit": { "description": "percent, money, hours, tokens, requests, or the source's own word.", "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:-]{0,31}$" },
+        "currency": { "$ref": "#/$defs/currency", "description": "Required with the unit money, and absent with any other." },
+        "used": { "$ref": "#/$defs/quantity" },
+        "limit": { "$ref": "#/$defs/quantity" },
+        "remaining": { "$ref": "#/$defs/quantity" },
+        "unlimited": { "description": "The provider says there is no cap. Then limit and remaining are absent.", "type": "boolean" },
+        "locked": { "description": "The provider refuses use on this meter now.", "type": "boolean" },
+        "lockedReason": { "enum": ["five_hour_limit", "weekly_limit", "limit_reached", "out_of_credits", "other"] },
+        "resetsAt": {
+          "description": "The exact reset instant. Absent: not known. null: there is none.",
+          "oneOf": [{ "$ref": "#/$defs/instant" }, { "type": "null" }]
+        },
+        "periodId": { "description": "The issuer's own stable id of the period.", "$ref": "#/$defs/token" },
+        "observedAt": { "$ref": "#/$defs/instant" },
+        "timeBasis": { "$ref": "#/$defs/timeBasis" },
+        "source": { "$ref": "#/$defs/word" }
+      }
+    },
+    "credit": {
+      "description": "One balance. Neither flag says that anything was charged.",
+      "type": "object",
+      "required": ["id", "scope", "unit", "observedAt", "timeBasis", "source"],
+      "properties": {
+        "id": { "$ref": "#/$defs/token" },
+        "scope": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:-]{0,95}$" },
+        "unit": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:-]{0,31}$" },
+        "currency": { "$ref": "#/$defs/currency", "description": "Required where the unit is money and a quantity is given." },
+        "used": { "$ref": "#/$defs/quantity" },
+        "limit": { "$ref": "#/$defs/quantity" },
+        "remaining": { "$ref": "#/$defs/quantity" },
+        "unlimited": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "exhausted": { "type": "boolean" },
+        "expiresAt": { "$ref": "#/$defs/instant" },
+        "observedAt": { "$ref": "#/$defs/instant" },
+        "timeBasis": { "$ref": "#/$defs/timeBasis" },
+        "source": { "$ref": "#/$defs/word" }
+      }
+    },
+    "outcome": {
+      "description": "access_denied and no_sign_in are about one user's own machine: a writer files them as unavailable in a shared record, and a reader ignores another writer's.",
+      "enum": ["ok", "empty", "no_plan", "no_sign_in", "access_denied", "invalid_response", "offline", "busy", "unsupported", "unavailable", "in_progress"]
+    },
+    "check": {
+      "description": "The latest result of asking one source.",
+      "type": "object",
+      "required": ["source", "outcome", "checkedAt"],
+      "properties": {
+        "source": { "$ref": "#/$defs/word" },
+        "outcome": { "$ref": "#/$defs/outcome" },
+        "checkedAt": { "$ref": "#/$defs/instant" },
+        "stage": { "description": "Where it failed.", "$ref": "#/$defs/word" },
+        "nextTryAt": { "description": "The provider's own busy deadline. Never an app's schedule.", "$ref": "#/$defs/instant" },
+        "throttleScope": { "description": "source when absent. quota_domain: the whole shared allowance is under the deadline.", "enum": ["source", "quota_domain"] }
+      }
+    },
+    "pool": {
+      "description": "An allowance shared with other products. verified: the provider identifies it. suspected: an overlap nobody has proven.",
+      "type": "object",
+      "required": ["id", "basis"],
+      "properties": { "id": { "$ref": "#/$defs/token" }, "basis": { "enum": ["verified", "suspected"] } }
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "result.schema.json",
+  "title": "Usage result, version 1",
+  "description": "The selection from every record of one seat and product, at one time. A member that is not available is absent.",
+  "type": "object",
+  "required": ["resultVersion", "seatKey", "product", "asOf", "snapshot", "checks", "refresh"],
+  "properties": {
+    "resultVersion": { "const": 1 },
+    "seatKey": {
+      "description": "null: the identity was not verified. The result is the caller's own then, and is neither shared nor compared.",
+      "oneOf": [{ "$ref": "record.schema.json#/$defs/seatKey" }, { "type": "null" }]
+    },
+    "product": { "$ref": "record.schema.json#/$defs/slug" },
+    "asOf": { "$ref": "record.schema.json#/$defs/instant" },
+    "snapshot": {
+      "description": "null: no evidence that can still be shown. The checks say why.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["windows", "credits"],
+          "properties": {
+            "windows": { "type": "array", "items": { "$ref": "#/$defs/windowView" } },
+            "credits": { "type": "array", "items": { "$ref": "#/$defs/creditView" } }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "checks": {
+      "description": "The latest per source, in source-name order. nextTryAt is the deadline in force for that source, whichever check it came from, capped as far as its writer is believed.",
+      "type": "array",
+      "items": { "$ref": "record.schema.json#/$defs/check" }
+    },
+    "refresh": {
+      "description": "What a refresh did. A peek is always not_requested.",
+      "enum": ["not_requested", "reused", "refreshed", "deferred", "in_progress", "failed", "no_source"]
+    },
+    "conflict": { "$ref": "#/$defs/conflict" },
+    "automatedActionAllowed": {
+      "description": "Only ever false: something in the result must not drive an automated decision. Absence is no permission; look at every value's freshness.",
+      "const": false
+    },
+    "pool": { "$ref": "record.schema.json#/$defs/pool" },
+    "published": { "description": "With a refresh: the new evidence was written for others to read.", "type": "boolean" },
+    "degraded": {
+      "description": "With a refresh: why callers could not be coordinated or the evidence not shared.",
+      "enum": ["lock_unavailable", "store_unavailable", "newer_format", "identity_changed"]
+    }
+  },
+  "$defs": {
+    "conflict": {
+      "description": "capture_regression: a later capture shows less use than the provider's own figure for the same period. value_conflict: two equally credible observations of one moment disagree.",
+      "enum": ["capture_regression", "value_conflict"]
+    },
+    "age": {
+      "type": "object",
+      "required": ["ageSeconds", "freshness"],
+      "properties": {
+        "ageSeconds": { "description": "Whole seconds from observedAt to asOf, rounded down, never below 0.", "type": "integer", "minimum": 0 },
+        "freshness": { "description": "stale from the caller's maximum age on.", "enum": ["fresh", "stale"] },
+        "conflict": { "$ref": "#/$defs/conflict" }
+      }
+    },
+    "windowView": {
+      "allOf": [
+        { "$ref": "record.schema.json#/$defs/window" },
+        { "$ref": "#/$defs/age" },
+        {
+          "type": "object",
+          "properties": { "displayOnly": { "description": "The end of the period is not known: show it with its date, never act on it.", "const": true } }
+        }
+      ]
+    },
+    "creditView": { "allOf": [{ "$ref": "record.schema.json#/$defs/credit" }, { "$ref": "#/$defs/age" }] }
+  }
+}

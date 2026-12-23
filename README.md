@@ -134,6 +134,10 @@ defines each operation) plus `docs/contract/usage-file.md`. `contract/SOURCE` re
 cl_audit commit. Never edit the copies: when cl_audit changes a rule, copy the new files and
 update `SOURCE`. If a case looks wrong, report it to cl_audit.
 
+[`contract/v2/`](contract/v2/README.md) is not part of that copy. It is this repository's own
+contract: how independent programs share readings and pick the same one, with JSON schemas and
+fixtures for an implementation in any language.
+
 ## More
 
 [`docs/design.md`](docs/design.md): module map, the two `eval` surfaces, the collector, the

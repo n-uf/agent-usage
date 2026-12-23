@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "subscription.schema.json",
+  "title": "Subscription register, version 1",
+  "description": "One purchase with all of its dated evidence, and (in $defs/result) what it resolves to. Private to its owner: nothing here belongs in a usage record.",
+  "type": "object",
+  "required": ["registerVersion", "subscription", "asOf", "purpose"],
+  "properties": {
+    "registerVersion": { "const": 1 },
+    "subscription": {
+      "type": "object",
+      "required": ["id", "vendor", "product"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "vendor": { "$ref": "record.schema.json#/$defs/slug" },
+        "product": { "$ref": "record.schema.json#/$defs/slug" },
+        "channel": { "description": "Where it was bought: web, app-store.", "$ref": "record.schema.json#/$defs/slug" }
+      }
+    },
+    "grants": { "type": "array", "items": { "$ref": "#/$defs/grant" } },
+    "facts": { "type": "array", "items": { "$ref": "#/$defs/fact" } },
+    "asOf": { "$ref": "record.schema.json#/$defs/instant" },
+    "purpose": {
+      "description": "What the caller is about to decide. Only the gaps that matter for it are returned.",
+      "enum": ["coverage", "reminder", "cost_projection"]
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "month": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+    "moment": { "description": "A date in the zone beside it, or an exact instant.", "oneOf": [{ "$ref": "#/$defs/date" }, { "$ref": "record.schema.json#/$defs/instant" }] },
+    "zone": {
+      "description": "A tz database name or a POSIX TZ rule. A zone the reader does not know leaves dates without an instant.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "origin": {
+      "description": "provider, operator and receipt are explicit: where they disagree the result is for review. legacy and estimate are used only where nothing explicit is there.",
+      "enum": ["provider", "operator", "receipt", "legacy", "estimate"]
+    },
+    "end": {
+      "description": "Exactly one form, as precise as it was stated.",
+      "oneOf": [
+        { "type": "object", "required": ["lastCoveredDay"], "properties": { "lastCoveredDay": { "$ref": "#/$defs/date" } } },
+        { "type": "object", "required": ["endsOn"], "properties": { "endsOn": { "description": "The first day that is not covered.", "$ref": "#/$defs/date" } } },
+        { "type": "object", "required": ["endsAt"], "properties": { "endsAt": { "$ref": "record.schema.json#/$defs/instant" } } },
+        { "type": "object", "required": ["lastCoveredMonth"], "properties": { "lastCoveredMonth": { "$ref": "#/$defs/month" } } }
+      ]
+    },
+    "price": {
+      "oneOf": [
+        { "description": "This user is not charged. Not the same as an amount of \"0\".", "type": "object", "required": ["notBilled"], "properties": { "notBilled": { "const": true } } },
+        {
+          "type": "object",
+          "required": ["amount"],
+          "properties": {
+            "amount": { "$ref": "record.schema.json#/$defs/quantity" },
+            "currency": { "$ref": "record.schema.json#/$defs/currency" },
+            "interval": { "description": "What one amount pays for: month, year.", "$ref": "record.schema.json#/$defs/slug" },
+            "quantity": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "grant": {
+      "description": "Who may use what was bought, and for how long. Beside these members, at most one of the members of $defs/end. Entries with one id are statements about one grant.",
+      "type": "object",
+      "required": ["id", "subscriptionId", "product", "origin", "recordedAt"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "subscriptionId": { "$ref": "#/$defs/id" },
+        "seatKey": { "$ref": "record.schema.json#/$defs/seatKey" },
+        "pool": { "$ref": "#/$defs/id" },
+        "product": { "$ref": "record.schema.json#/$defs/slug" },
+        "startsOn": { "$ref": "#/$defs/date" },
+        "startsAt": { "$ref": "record.schema.json#/$defs/instant" },
+        "lastCoveredDay": { "$ref": "#/$defs/date" },
+        "endsOn": { "$ref": "#/$defs/date" },
+        "endsAt": { "$ref": "record.schema.json#/$defs/instant" },
+        "lastCoveredMonth": { "$ref": "#/$defs/month" },
+        "zone": { "$ref": "#/$defs/zone" },
+        "origin": { "$ref": "#/$defs/origin" },
+        "recordedAt": { "$ref": "record.schema.json#/$defs/instant" }
+      }
+    },
+    "fact": {
+      "description": "One dated statement. value by field: renewal, payer and access take a word; price takes $defs/price; cancellation_requested and next_renewal take a moment; effective_end and paid_through take $defs/end. null takes back what this origin said.",
+      "type": "object",
+      "required": ["subscriptionId", "field", "value", "origin", "recordedAt", "revision"],
+      "properties": {
+        "subscriptionId": { "$ref": "#/$defs/id" },
+        "grantId": { "description": "Only with effective_end and access.", "$ref": "#/$defs/id" },
+        "field": { "enum": ["renewal", "payer", "price", "cancellation_requested", "effective_end", "paid_through", "next_renewal", "access"] },
+        "value": {
+          "anyOf": [
+            { "enum": ["automatic", "manual", "will_not_renew", "fixed_term", "unknown"] },
+            { "enum": ["personal", "organization", "sponsor", "unknown"] },
+            { "enum": ["active", "limited", "grace", "suspended", "revoked", "ended"] },
+            { "$ref": "#/$defs/price" },
+            { "$ref": "#/$defs/moment" },
+            { "$ref": "#/$defs/end" },
+            { "type": "null" }
+          ]
+        },
+        "origin": { "$ref": "#/$defs/origin" },
+        "effectiveFrom": { "$ref": "#/$defs/moment" },
+        "effectiveUntil": { "description": "The first moment it no longer holds.", "$ref": "#/$defs/moment" },
+        "zone": { "$ref": "#/$defs/zone" },
+        "recordedAt": { "$ref": "record.schema.json#/$defs/instant" },
+        "revision": { "description": "Goes up with every correction by one origin of one field.", "type": "integer", "minimum": 1 }
+      }
+    },
+    "coverage": { "enum": ["covered", "ended", "unknown", "needs_review"] },
+    "result": {
+      "description": "A member that is not known is absent, except renewal, which says unknown.",
+      "type": "object",
+      "required": ["subscriptionId", "renewal", "projectedCoverage", "missingFields", "needsReview", "actions"],
+      "properties": {
+        "subscriptionId": { "$ref": "#/$defs/id" },
+        "renewal": { "enum": ["automatic", "manual", "will_not_renew", "fixed_term", "unknown"] },
+        "renewalOrigin": { "$ref": "#/$defs/origin" },
+        "projectedCoverage": { "$ref": "#/$defs/coverage" },
+        "coveredUntilExclusive": { "$ref": "record.schema.json#/$defs/instant" },
+        "coveredThrough": { "description": "The end as stated, when it has no exact instant.", "$ref": "#/$defs/end" },
+        "coverageOrigin": { "description": "Present when the end is no more than an old setting or an estimate.", "enum": ["legacy", "estimate"] },
+        "expectedNextRenewal": { "anyOf": [{ "const": "none" }, { "$ref": "#/$defs/moment" }] },
+        "access": { "enum": ["active", "limited", "grace", "suspended", "revoked", "ended"] },
+        "accessOrigin": { "$ref": "#/$defs/origin" },
+        "payer": { "enum": ["personal", "organization", "sponsor"] },
+        "payerOrigin": { "$ref": "#/$defs/origin" },
+        "price": { "$ref": "#/$defs/price" },
+        "priceOrigin": { "$ref": "#/$defs/origin" },
+        "missingFields": {
+          "description": "In this order. A possible question, never a reason to block.",
+          "type": "array",
+          "items": { "enum": ["renewal_unknown", "end_unknown", "renewal_date_unknown", "payer_unknown", "price_unknown", "currency_unknown"] }
+        },
+        "needsReview": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "candidates"],
+            "properties": {
+              "field": { "type": "string" },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["origin", "value", "recordedAt"],
+                  "properties": { "origin": { "$ref": "#/$defs/origin" }, "recordedAt": { "$ref": "record.schema.json#/$defs/instant" } }
+                }
+              }
+            }
+          }
+        },
+        "actions": { "description": "Always empty: resolving acts on nothing.", "type": "array", "maxItems": 0 },
+        "subjects": {
+          "description": "Each seat or pool on its own, when there are several.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["product", "projectedCoverage"],
+            "properties": {
+              "seatKey": { "$ref": "record.schema.json#/$defs/seatKey" },
+              "pool": { "$ref": "#/$defs/id" },
+              "product": { "$ref": "record.schema.json#/$defs/slug" },
+              "projectedCoverage": { "$ref": "#/$defs/coverage" },
+              "coveredUntilExclusive": { "$ref": "record.schema.json#/$defs/instant" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
