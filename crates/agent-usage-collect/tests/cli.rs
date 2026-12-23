@@ -225,15 +225,59 @@ fn it_never_starts_what_it_should_not() {
     assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
     c.claude = "claude".into(); // no PATH guessing: only an absolute path
     assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
-    // the profile's folder missing, or a link
+    // the profile's folder missing, a link to nothing, a link to someone else's folder, or a
+    // folder that others can write to
     let mut c = config(&dir, "ok");
     c.config_dir = Some(dir.path().join("missing"));
     assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
-    let link = dir.path().join("link");
-    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
-    c.config_dir = Some(link);
+    let link = |name: &str, to: &Path| {
+        let link = dir.path().join(name);
+        std::os::unix::fs::symlink(to, &link).unwrap();
+        Some(link)
+    };
+    c.config_dir = link("dangling", Path::new("/definitely/not/here"));
+    assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
+    c.config_dir = link("strangers", Path::new("/usr"));
+    assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
+    let open = dir.path().join("open");
+    std::fs::create_dir(&open).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    c.config_dir = link("to-open", &open);
     assert_eq!(ask(&c, &*clock()).end, End::CouldNotStart);
     assert!(note(&dir, "runs.txt").is_empty(), "claude was started");
+}
+
+#[test]
+fn a_link_to_ones_own_folder_is_a_profile() {
+    let dir = TempDir::new("cli-link");
+    let elsewhere = TempDir::new("cli-link-from");
+    let mut c = config(&dir, "ok");
+    let link = elsewhere.path().join("profile");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+    c.config_dir = Some(link.clone());
+    let got = ask(&c, &*clock());
+    assert_eq!(got.end, End::Answered);
+    assert!(got.usage.is_some());
+    // claude is given the path its sign-in is known by, not what it resolves to
+    assert!(note(&dir, "env.txt").contains(&format!("CLAUDE_CONFIG_DIR={}\n", link.display())));
+}
+
+#[test]
+fn a_lock_and_whether_there_are_limits_at_all_come_through() {
+    let dir = TempDir::new("cli-locked");
+    let got = ask(&config(&dir, "locked"), &*clock());
+    assert_eq!(got.rate_limits_available, Some(true));
+    assert_eq!(got.locked_windows.len(), 1);
+    assert_eq!(got.locked_windows[0].id, "five_hour");
+    let reason = got.locked_windows[0].reason.as_deref();
+    assert_eq!(reason, Some("five_hour_limit"));
+    let got = ask(&config(&dir, "empty"), &*clock());
+    assert!(got.no_limits && got.rate_limits_available == Some(true));
+    let got = ask(&config(&dir, "no_plan"), &*clock());
+    assert!(got.no_limits && got.rate_limits_available == Some(false));
+    let got = ask(&config(&dir, "nolimits"), &*clock());
+    assert!(got.no_limits && got.rate_limits_available.is_none());
 }
 
 #[test]

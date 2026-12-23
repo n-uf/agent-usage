@@ -118,6 +118,21 @@ pub fn make(
     env
 }
 
+/// The environment for another vendor's command: who and where the user is (with `home` as the
+/// home folder), the language, proxies and certificates, and a PATH with the command's own folder
+/// first. Nothing of Claude Code's, no key or token, and no variable that names a browser.
+pub fn plain(
+    base: &BTreeMap<String, String>,
+    program: &Path,
+    home: &Path,
+) -> BTreeMap<String, String> {
+    let quiet = |k: &str| QUIET.iter().any(|(name, _)| *name == k);
+    let mut env = make(base, Some(program), None, false);
+    env.retain(|k, _| !k.starts_with("CLAUDE_") && !quiet(k));
+    env.insert("HOME".into(), home.to_string_lossy().into_owned());
+    env
+}
+
 /// `first`, then the caller's PATH, as one PATH: absolute entries only (never an empty one,
 /// the current folder, nor a relative one), in order.
 pub fn path(first: &[String], rest: Option<&str>) -> String {
@@ -178,6 +193,22 @@ mod tests {
         assert_eq!(env["CLAUDE_CONFIG_DIR"], "/Users/ann/.claude-work");
         assert_eq!(env["DISABLE_TELEMETRY"], "1");
         assert_eq!(env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
+    }
+
+    #[test]
+    fn another_vendors_command_gets_nothing_of_claudes_and_no_browser() {
+        let mut b = base();
+        b.insert("BROWSER".into(), "open".into());
+        b.insert("DISPLAY".into(), ":0".into());
+        let env = plain(&b, Path::new("/opt/x/bin/agy"), Path::new("/home/other"));
+        assert_eq!(env["HOME"], "/home/other");
+        assert!(env["PATH"].starts_with("/opt/x/bin:"));
+        for gone in ["BROWSER", "DISPLAY", "RANDOM_THING", "DISABLE_TELEMETRY"] {
+            assert!(!env.contains_key(gone), "{gone}");
+        }
+        assert!(!env
+            .keys()
+            .any(|k| k.contains("CLAUDE") || k.contains("ANTHROPIC")));
     }
 
     #[test]

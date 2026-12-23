@@ -52,12 +52,12 @@ impl WireError {
 
 // -- reading a request -------------------------------------------------------------------------
 
-fn object(req: &Value) -> Result<&Map<String, Value>, WireError> {
+pub(crate) fn object(req: &Value) -> Result<&Map<String, Value>, WireError> {
     req.as_object()
         .ok_or_else(|| WireError::bad_input("the request is not a JSON object"))
 }
 
-fn number(m: &Map<String, Value>, key: &str) -> Result<Option<f64>, WireError> {
+pub(crate) fn number(m: &Map<String, Value>, key: &str) -> Result<Option<f64>, WireError> {
     match m.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -68,11 +68,11 @@ fn number(m: &Map<String, Value>, key: &str) -> Result<Option<f64>, WireError> {
     }
 }
 
-fn required_number(m: &Map<String, Value>, key: &str) -> Result<f64, WireError> {
+pub(crate) fn required_number(m: &Map<String, Value>, key: &str) -> Result<f64, WireError> {
     number(m, key)?.ok_or_else(|| WireError::bad_input(format!("\"{key}\" is required")))
 }
 
-fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, WireError> {
+pub(crate) fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, WireError> {
     match m.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.as_str())),
@@ -80,11 +80,14 @@ fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, Wir
     }
 }
 
-fn required_text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a str, WireError> {
+pub(crate) fn required_text<'a>(
+    m: &'a Map<String, Value>,
+    key: &str,
+) -> Result<&'a str, WireError> {
     text(m, key)?.ok_or_else(|| WireError::bad_input(format!("\"{key}\" is required")))
 }
 
-fn flag(m: &Map<String, Value>, key: &str, default: bool) -> Result<bool, WireError> {
+pub(crate) fn flag(m: &Map<String, Value>, key: &str, default: bool) -> Result<bool, WireError> {
     match m.get(key) {
         None | Some(Value::Null) => Ok(default),
         Some(Value::Bool(b)) => Ok(*b),
@@ -94,7 +97,11 @@ fn flag(m: &Map<String, Value>, key: &str, default: bool) -> Result<bool, WireEr
     }
 }
 
-fn seconds(m: &Map<String, Value>, key: &str, default: f64) -> Result<Duration, WireError> {
+pub(crate) fn seconds(
+    m: &Map<String, Value>,
+    key: &str,
+    default: f64,
+) -> Result<Duration, WireError> {
     let s = number(m, key)?.unwrap_or(default);
     if !(0.0..=3600.0).contains(&s) {
         return Err(WireError::bad_input(format!("\"{key}\" must be 0 to 3600")));
@@ -620,6 +627,10 @@ fn asked_value(a: &Asked) -> Value {
         "outcome": end_word(a.end),
         "usage": a.usage.as_ref().map_or(Value::Null, usage_value),
         "noLimits": a.no_limits,
+        "lockedWindows": a.locked_windows.iter().map(|l| json!({
+            "id": l.id, "scope": l.scope, "reason": opt(l.reason.clone()),
+        })).collect::<Vec<_>>(),
+        "rateLimitsAvailable": opt(a.rate_limits_available),
         "account": a.account.as_ref().map_or(Value::Null, |c| json!({
             "email": opt(c.email.clone()),
             "organization": opt(c.organization.clone()),
@@ -641,7 +652,8 @@ fn asked_value(a: &Asked) -> Value {
 /// ```
 ///
 /// Result: `{"outcome": "answered" | "timedOut" | "exited" | "couldNotStart", "usage",
-/// "noLimits", "account": {"email","organization"}, "stop", "exitStatus", "signaled"}`.
+/// "noLimits", "lockedWindows": [{"id","scope","reason"}], "rateLimitsAvailable", "account":
+/// {"email","organization"}, "stop", "exitStatus", "signaled"}`.
 /// Blocks up to the timeout plus the steps of stopping `claude`.
 pub fn claude_ask(req: &Value) -> Result<Value, WireError> {
     let m = object(req)?;

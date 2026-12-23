@@ -226,7 +226,9 @@ A port of cl_audit's `ClaudeUsageAsk` and cl_kit's `ClaudeAsk`:
   headers. `CLAUDE_CONFIG_DIR` is the profile's folder (unset for the default one), `claude`'s
   own folder and the install places first on `PATH`, traceless and quiet variables set.
 - Two control requests are written, `initialize` (its account) and `get_usage` (read-only).
-  The run ends on the `get_usage` answer, on `claude`'s end, or after the timeout (30 s).
+  The run ends once both are answered, on `claude`'s end, or after the timeout (30 s). When the
+  numbers come first, `initialize` is waited for up to 2 s more within that timeout: without it
+  nobody can say whose the numbers are.
 - The stop is step by step, each a grace (1.5 s) after the last: the input closed (a
   stream-json `claude` ends at its input's end), SIGTERM to the group, SIGKILL to the group;
   what the leader leaves in its group is killed before it is reaped. The leader is Running,
@@ -238,8 +240,9 @@ A port of cl_audit's `ClaudeUsageAsk` and cl_kit's `ClaudeAsk`:
   wanted (a reading that landed meanwhile cancels it).
 - The numbers are read by the model (`usage::from_claude_code`), and "answered with no limits"
   is told from a failed run (`claude_code_said_no_limits`).
-- One run at a time in the process. The path of `claude` is the host's; the profile's folder
-  must be a plain folder, never a link, and is never made.
+- One run at a time in the process. The path of `claude` is the host's. The profile's folder, or
+  what a link given for it resolves to, must be a folder of this user's that others cannot write
+  to; it is never made. `claude` gets the path as it was given, since it knows its sign-in by it.
 
 ### The driver
 
@@ -386,6 +389,51 @@ flowchart TD
 - "Refresh now" skips a young entry (it keeps a two-second one so two windows asking at once
   make one read) and ignores `nextTry`.
 
+## The v2 exchange
+
+`contract/v2/README.md` has the rules. This is how `agent-usage-collect` keeps them. It stands
+beside the shared cache above, which is unchanged: an older program cannot take part, and the
+cache's "refresh now" still passes over a `nextTry`, which nothing here does.
+
+```mermaid
+flowchart LR
+    subgraph own["This program"]
+        r["reader_v2<br/>peek, observe, refresh"]
+        p["providers<br/>claude, codex, antigravity"]
+        o[("own root<br/>readings/v2")]
+    end
+    peer[("peer roots<br/>readings/v2")]
+    lock["lock folder<br/>one per user"]
+    r -- "reads and writes" --> o
+    r -- "reads only" --> peer
+    r -- "flock per seat and domain" --> lock
+    r -- "at most one ask, under the lock" --> p
+```
+
+- **`peek`** reads the files and calls the model's selection. No lock, no vendor, no folder made.
+- **`refresh`** looks, takes the lock, looks again and only then asks. It returns early when the
+  evidence is fresh (unless a person asked), when someone asked since this call began, when a busy
+  deadline is in force, or when the source was tried less than five seconds ago. A lock that stays
+  taken ends in `in_progress` with the dated value; a lock that cannot be made at all costs the
+  coordination, not the answer (`degraded`).
+- **A commit** reads this owner's record, merges, writes a temporary file, checks the identity once
+  more and renames. Several processes of one owner take turns on a short lock of their own, apart
+  from the refresh lock, so publishing what a chat just measured never waits for a vendor.
+- **What is merged:** the newest entry per meter and source. A meter the new attempt did not mention
+  keeps its own time until its period is over. A failed attempt replaces nothing but the check.
+- **An attempt that cannot be attributed** leaves `unavailable` at the stage `identity` and no
+  measurement. Without that note every waiter would ask again in turn.
+- **`paths`** asks the system for the home (`getpwuid_r`) and the temporary folder (`confstr` on
+  macOS; `$XDG_RUNTIME_DIR` if it is private, else a protected folder in `/tmp`, on Linux), never
+  `$HOME` or `$TMPDIR`: a worker with a throwaway home meets the same locks as the apps.
+- **Providers** are Cargo features. Claude carries the vendor's ids. Codex's own files and
+  Antigravity's answer name no account, so those readings are keyed to this machine
+  (`<vendor>/local-…`), take no evidence from other programs and are never for automated action.
+  Codex's sign-in file holds tokens and is not opened to find out more.
+- **Codex's time is its event's.** A session found again today is as old as it was.
+
+`unsafe` is in three modules here: `lock`, `process` and `paths`.
+
 ## Stage 2: `agent-usage-ffi`
 
 A static library `libagent_usage.a` with `include/agent_usage.h` and `module.modulemap`
@@ -444,7 +492,7 @@ tested without a C compiler) or the model.
 
 - **The fallback sends `initialize` as well as `get_usage`** (cl_kit's `ClaudeAsk`; cl_audit's
   `ClaudeUsageAsk` sends only `get_usage`), so a run also says which account it answered for
-  (`Asked.account`). It ends on the `get_usage` answer and does not wait for `initialize`.
+  (`Asked.account`).
 - **One lock for the whole read**, held through the fallback, rather than one per request:
   it is what keeps followers from asking Claude Code a second time.
 - **A shared failure is served as that failure** (`rateLimited`, `failed("HTTP 500")`) to the
