@@ -11,8 +11,8 @@ use crate::store_v2::StoreError;
 use crate::wire::{flag, number, object, required_number, required_text, seconds, text, WireError};
 use agent_usage_model::v2::seat::is_slug;
 use agent_usage_model::v2::{
-    local_seat_key, named_seat_key, seat_key, seat_key_verified, RecordV2, RefreshDisposition,
-    SeatKey, SeatKeyError, Timestamp,
+    local_seat_key, named_seat_key, seat_key, seat_key_verified, Freshness, RecordV2,
+    RefreshDisposition, SeatKey, SeatKeyError, Timestamp,
 };
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -167,6 +167,53 @@ pub fn peek(req: &Value) -> Result<Value, WireError> {
     let (roots, seat) = (roots(m)?, seat(m)?);
     let result = reader_v2::peek(&roots, &seat, product(m)?, as_of, max_age(m)?);
     Ok(result.to_value())
+}
+
+/// `{"now", "peerRoots", "ownerRoot"?, "maxAgeSecs"?}` to `{"asOf", "seats": [{"vendor", "product",
+/// "seatKey", "ageSeconds": n|null, "freshness": "fresh"|"stale"|null}]}`: the verified seats that
+/// the peers have records of ([`reader_v2::list_peer_seats`]), by product and then key. `ageSeconds`
+/// is that of their newest reading, `null` where only checks are known. An `ownerRoot` that is
+/// also among the peers is left out. Files only: no lock, no vendor, no sign-in looked at.
+pub fn list_peer_seats(req: &Value) -> Result<Value, WireError> {
+    let m = object(req)?;
+    let as_of = timestamp(required_number(m, "now")?)?;
+    required(m.get("peerRoots"), "peerRoots")?;
+    let (roots, max_age) = (roots(m)?, max_age(m)?);
+    let seats = reader_v2::list_peer_seats(&roots, as_of, max_age);
+    let seats = seats.iter().map(|s| {
+        let age = s.result.newest_age();
+        json!({
+            "vendor": s.seat_key.vendor(),
+            "product": s.product,
+            "seatKey": s.seat_key.as_str(),
+            "ageSeconds": age,
+            "freshness": age.map(|a| Freshness::of(a, max_age).as_str()),
+        })
+    });
+    Ok(json!({"asOf": as_of.to_string(), "seats": seats.collect::<Vec<_>>()}))
+}
+
+/// `{"seatKey", "product", "quotaDomain"?}` to `{"path", "directory"}`: the file a [`refresh`] of
+/// that seat locks ([`reader_v2::refresh_lock_path`]) and the folder it is in, which is made,
+/// owner-only, when absent.
+pub fn lock_path(req: &Value) -> Result<Value, WireError> {
+    let m = object(req)?;
+    let (seat, product) = (seat(m)?, product(m)?);
+    let domain = text(m, "quotaDomain")?;
+    if domain.is_some_and(|d| !is_slug(d)) {
+        return Err(WireError::bad_input("\"quotaDomain\" is not a name"));
+    }
+    let unusable = |why: &str| WireError {
+        kind: "internal",
+        message: format!("the lock folder cannot be used: {why}"),
+    };
+    let path = reader_v2::refresh_lock_path(&seat, product, domain)
+        .map_err(|e| unusable(&e.to_string()))?;
+    let directory = path.parent().and_then(Path::to_str);
+    match (path.to_str(), directory) {
+        (Some(path), Some(directory)) => Ok(json!({"path": path, "directory": directory})),
+        _ => Err(unusable("its name is not UTF-8")),
+    }
 }
 
 /// `{"now", "ownerRoot", "record", "identity"}` to `{"published": true}` or `{"published":

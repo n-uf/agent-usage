@@ -97,6 +97,48 @@ pub fn read_record(root: &Path, seat_key: &SeatKey, product: &str) -> Option<Rec
     (record.seat_key == *seat_key && record.product == product).then_some(record)
 }
 
+/// The products and seats that `root` has a file for, by the files' names alone: whether a file is a
+/// record is [`read_record`]'s to say. Names that are not the contract's, and folders that are not
+/// safe to read, are left out. Makes nothing.
+pub(crate) fn record_names(root: &Path) -> Vec<(String, SeatKey)> {
+    // the names in a plain folder of this user's
+    fn names(dir: &Path) -> Vec<String> {
+        if own_folder(dir).is_err() {
+            return Vec::new();
+        }
+        let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+        entries
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect()
+    }
+    let mut out = Vec::new();
+    if !root.is_absolute() {
+        return out;
+    }
+    let mut readings = without_slash(root);
+    if own_folder(&readings).is_err() {
+        return out;
+    }
+    for part in READINGS.split('/') {
+        readings.push(part);
+        if own_folder(&readings).is_err() {
+            return out;
+        }
+    }
+    for product in names(&readings).into_iter().filter(|p| is_slug(p)) {
+        let vendors = readings.join(&product);
+        for vendor in names(&vendors).into_iter().filter(|v| is_slug(v)) {
+            for file in names(&vendors.join(&vendor)) {
+                let key = file
+                    .strip_suffix(".json")
+                    .and_then(|stem| SeatKey::parse(&format!("{vendor}/{stem}")).ok());
+                out.extend(key.map(|k| (product.clone(), k)));
+            }
+        }
+    }
+    out
+}
+
 /// A file's JSON: a regular file of this user's of a sane size, opened without following a link
 /// or waiting on a pipe.
 fn read_json(path: &Path) -> Option<Value> {

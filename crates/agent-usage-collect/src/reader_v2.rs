@@ -1,4 +1,5 @@
-//! Reading and refreshing over the exchange: [`peek`], [`observe`], [`refresh`].
+//! Reading and refreshing over the exchange: [`peek`], [`list_peer_seats`], [`observe`],
+//! [`refresh`].
 //!
 //! - [`peek`] looks at the files and picks (`agent_usage_model::v2::select_peek_from`). No lock,
 //!   no vendor, nothing made or written.
@@ -15,7 +16,7 @@ use crate::clock::Clock;
 use crate::lock::FileLock;
 use crate::paths::{own_folder, user_temp_lock_root, without_slash};
 use crate::process::groups::stopped_by;
-use crate::store_v2::{read_record, write_record, StoreError};
+use crate::store_v2::{read_record, record_names, write_record, StoreError};
 use agent_usage_model::sha256::sha256_hex;
 use agent_usage_model::v2::seat::is_slug;
 use agent_usage_model::v2::select::{Origin, PeekInput, PeekResultV1, RefreshDisposition};
@@ -23,6 +24,7 @@ use agent_usage_model::v2::{
     select_peek_from, throttle_until, CheckOutcome, CheckV2, CreditV2, MeterState, PoolRef,
     RecordV2, SeatKey, SeatKind, Timestamp, WindowV2, CLOCK_SKEW_SECS,
 };
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -76,6 +78,50 @@ pub fn peek(
 ) -> PeekResultV1 {
     let records = load(roots, seat_key, product);
     select_peek_from(&inputs(&records), seat_key, product, as_of, max_age_secs)
+}
+
+/// A verified seat that some peer has readings of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeerSeat {
+    pub seat_key: SeatKey,
+    pub product: String,
+    /// What the peers together know of it now. The caller's own record is not in it.
+    pub result: PeekResultV1,
+}
+
+/// The verified seats ([`SeatKind::Seat`]) in the peers' folders, by product and then key. Files
+/// only: no lock, no vendor, no sign-in looked at, nothing made.
+///
+/// A key made on one machine or named by an operator proves no seat and is left out. So is a
+/// record a reader would not take ([`read_record`]), and a seat whose records hold nothing that
+/// counts at `as_of`, neither a reading nor a check. `roots.owner` is only told apart from the
+/// peers: a program's own folder in its list of peers is not a peer.
+pub fn list_peer_seats(roots: &Roots, as_of: Timestamp, max_age_secs: u64) -> Vec<PeerSeat> {
+    let own = roots.owner.as_deref().map(without_slash);
+    let peers = Roots {
+        owner: None,
+        peers: roots
+            .peers
+            .iter()
+            .filter(|p| Some(without_slash(p)) != own)
+            .cloned()
+            .collect(),
+    };
+    let found: BTreeSet<(String, SeatKey)> = peers
+        .peers
+        .iter()
+        .flat_map(|root| record_names(root))
+        .filter(|(_, seat_key)| seat_key.kind() == SeatKind::Seat)
+        .collect();
+    found
+        .into_iter()
+        .map(|(product, seat_key)| PeerSeat {
+            result: peek(&peers, &seat_key, &product, as_of, max_age_secs),
+            seat_key,
+            product,
+        })
+        .filter(|s| s.result.snapshot.is_some() || !s.result.checks.is_empty())
+        .collect()
 }
 
 // -- publishing ------------------------------------------------------------------------------------
@@ -174,6 +220,35 @@ fn lock_folder(given: Option<&Path>) -> io::Result<PathBuf> {
     let dir = without_slash(given);
     own_folder(&dir)?;
     Ok(dir)
+}
+
+/// The name of the lock that a refresh of `seat_key` holds while it asks. `domain` is the quota
+/// domain, or the product where it has none: both are names, and so is every part of a key.
+fn refresh_lock_name(seat_key: &SeatKey, domain: &str) -> String {
+    format!(
+        "{}.{}.{domain}.lock",
+        seat_key.vendor(),
+        seat_key.file_stem()
+    )
+}
+
+/// The file [`refresh`] locks for a seat and product, for a program that must keep a refresh out
+/// (or wait for one) with a lock of its own: an exclusive `flock` on it. Every process of this user
+/// gets the same path, whatever its environment says ([`crate::paths::user_temp_lock_root`]). The
+/// folder is made when absent, the file is not.
+pub fn refresh_lock_path(
+    seat_key: &SeatKey,
+    product: &str,
+    quota_domain: Option<&str>,
+) -> io::Result<PathBuf> {
+    let domain = quota_domain.unwrap_or(product);
+    if !is_slug(product) || !is_slug(domain) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the product or the quota domain is not a name",
+        ));
+    }
+    Ok(user_temp_lock_root()?.join(refresh_lock_name(seat_key, domain)))
 }
 
 /// The lock that writers under one root take in turn, however each of them spells the root.
@@ -445,11 +520,7 @@ where
         return Ok(Refreshed::unshared(result, d));
     }
 
-    let name = format!(
-        "{}.{}.{domain}.lock",
-        seat_key.vendor(),
-        seat_key.file_stem()
-    );
+    let name = refresh_lock_name(seat_key, domain);
     let guard = lock_folder(policy.lock_root.as_deref())
         .and_then(|dir| FileLock::acquire(&dir.join(name), policy.wait));
     let mut degraded = None;
