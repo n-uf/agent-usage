@@ -1,5 +1,6 @@
 //! The driver against fakes: the model's reader state machine fed events, its I/O actions
 //! performed on a fake transport, a fake `claude` and a real cache folder.
+#![cfg(feature = "direct-read")]
 
 mod common;
 

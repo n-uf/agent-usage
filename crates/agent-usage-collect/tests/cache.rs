@@ -1,5 +1,6 @@
 //! The shared cache: atomic writes, lock contention between threads and between processes,
 //! the shared backoff, readers under 5 ms.
+#![cfg(feature = "direct-read")]
 
 mod common;
 

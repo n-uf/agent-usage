@@ -1,0 +1,5 @@
+module AgentUsage {
+    header "agent_usage.h"
+    header "agent_usage_direct.h"
+    export *
+}

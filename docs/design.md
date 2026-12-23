@@ -137,6 +137,12 @@ Everything that touches the network, a process or a file. Dependencies: `agent-u
 `serde_json`, `libc` and (feature `http`, on by default) `ureq`. (Through the model, `serde` and
 `unicode-segmentation` too.)
 
+**The feature `direct-read`** (on by default through `http`) is everything up to "The v2 exchange"
+but the `claude` fallback: `cache`, `client`, `credentials`, `driver`, `file`, `secret`, `transport`
+and `wire/direct.rs`. Without it none of those files is compiled, which `scripts/check-minimal.sh`
+shows from the compiler's own list. `cli`, `process`, `lock`, `paths`, `store_v2` and the rest of the
+v2 exchange have no gate: they take no token.
+
 ### The boundary and the credential rule
 
 ```mermaid
@@ -411,6 +417,8 @@ flowchart LR
 ```
 
 - **`peek`** reads the files and calls the model's selection. No lock, no vendor, no folder made.
+- **`list_peer_seats`** goes by the files' names in the peers' folders and lets `peek` say what counts.
+  A `local-` or `named-` key proves no seat and is left out.
 - **`refresh`** looks, takes the lock, looks again and only then asks. It returns early when the
   evidence is fresh (unless a person asked), when someone asked since this call began, when a busy
   deadline is in force, or when the source was tried less than five seconds ago. A lock that stays
@@ -431,7 +439,9 @@ flowchart LR
 - **A program told to stop** files nothing either, also when the signal comes during the commit.
 - **`paths`** asks the system for the home (`getpwuid_r`) and the temporary folder (`confstr` on
   macOS; `$XDG_RUNTIME_DIR` if it is private, else a protected folder in `/tmp`, on Linux), never
-  `$HOME` or `$TMPDIR`: a worker with a throwaway home meets the same locks as the apps.
+  `$HOME` or `$TMPDIR`: a worker with a throwaway home meets the same locks as the apps. A host
+  that needs the lock of a refresh itself gets its path from `refresh_lock_path`, the function
+  `refresh` names it with.
 - **Providers** are Cargo features. Claude carries the vendor's ids. Codex's own files and
   Antigravity's answer name no account, so those readings are keyed to this machine
   (`<vendor>/local-…`), take no evidence from other programs and are never for automated action.
@@ -442,16 +452,29 @@ flowchart LR
 
 ## Stage 2: `agent-usage-ffi`
 
-A static library `libagent_usage.a` with `include/agent_usage.h` and `module.modulemap`
-(`import AgentUsage`). The header is hand-written and `scripts/smoke.sh` checks that it and
-the library name the same functions. The Rust side is one file of wrappers that move strings
-across the boundary and catch panics; each call's work is `agent_usage_collect::wire` (safe,
-tested without a C compiler) or the model.
+A static library `libagent_usage.a` in two variants, each with its headers and module map
+(`import AgentUsage` in both). The headers are hand-written, and `scripts/gate-mac.sh` and
+`scripts/smoke.sh` check that they and the library name the same functions. The Rust side is wrappers
+that move strings across the boundary and catch panics, one file per header; each call's work is
+`agent_usage_collect::wire` and `wire_v2` (safe, tested without a C compiler) or the model.
+
+`include/agent_usage.h` (`src/lib.rs`), in every library:
 
 | Function | What it is |
 | --- | --- |
 | `const char *au_version(void)` | the version; static, never `NULL`, never freed |
 | `void au_free(char *)` | releases any returned string; `NULL` is fine |
+| `char *au_providers(void)`, `char *au_discover(request_json)` | the providers in this build; what is there of them, from files alone |
+| `char *au_v2_seat_key(request_json)`, `char *au_claude_folder_identity(request_json)` | a seat's opaque key from ids, from a local profile, from a name, or from a Claude Code folder's own record |
+| `char *au_v2_peek(request_json)`, `char *au_v2_observe(request_json)`, `char *au_v2_refresh(request_json)` | the v2 exchange (above): read, publish, ask once |
+| `char *au_v2_list_peer_seats(request_json)` | the verified seats the peers have readings of |
+| `char *au_v2_lock_path(request_json)` | the file a refresh locks, the same for every program of the user |
+
+`include/agent_usage_direct.h` (`src/direct.rs`, the feature `direct-read`), in the consumer library
+only; it includes the first:
+
+| Function | What it is |
+| --- | --- |
 | `char *au_eval(op, input_json)` | `host::eval`: the model's rules with the host's clock (`now`, and `source` where numbers are read, are required) |
 | `AuReader *au_reader_new(config_json, char **error)`, `au_reader_restore(snapshot_json, char **error)` | a reader over `host::ReaderHandle`; `NULL` and the error object in `*error` when the input is not usable |
 | `AuReader *au_reader_resume(snapshot_json, char **error)` | a reader from a snapshot after a restart: the read in flight is forgotten and the next tick reads again |
@@ -464,17 +487,19 @@ tested without a C compiler) or the model.
 | `char *au_cache_read(request_json)` | a shared entry, no lock |
 | `char *au_find_claude(request_json)` | cl_audit's file-only places for `claude` |
 | `void au_credential_provide(sink, status, token, key, expires_at, plan)` | the host's answer inside its callback; every string is copied |
-| `char *au_providers(void)`, `char *au_discover(request_json)` | the providers in this build; what is there of them, from files alone |
-| `char *au_v2_seat_key(request_json)`, `char *au_claude_folder_identity(request_json)` | a seat's opaque key from ids, from a local profile, from a name, or from a Claude Code folder's own record |
-| `char *au_v2_peek(request_json)`, `char *au_v2_observe(request_json)`, `char *au_v2_refresh(request_json)` | the v2 exchange (above): read, publish, ask once |
 
+- **A program on the minimal library cannot read with a token**, and finds out at the first of four
+  places: there is no header that declares the calls (it does not compile), no symbol (it does not
+  link), no compiled source behind them (`scripts/check-minimal.sh`), and a build that held any
+  would not pass `scripts/gate-mac.sh`.
 - The v2 calls take no host and no callback: they need no token and no network of the host's. Their
   work is `agent_usage_collect::wire_v2`.
 - With the `subscriptions` feature `au_eval` also has `subscription.resolve`; the model's own
   `host::eval` does not, so its operations are the same in every build.
-- **Variants.** `scripts/build-mac.sh` builds `minimal` (Claude) or `consumer` (Claude, Codex,
-  Antigravity, subscriptions). The archive is stripped of debugging symbols (it was 27 MB of
-  mostly the standard library's) and holds no time of day, so a sha256 can be reproduced.
+- **Variants.** `scripts/build-mac.sh` builds `minimal` (the exchange, Claude) or `consumer` (the
+  exchange and the direct read; Claude, Codex, Antigravity, subscriptions). The archive is stripped
+  of debugging symbols (it was 27 MB of mostly the standard library's) and holds no time of day, so
+  a sha256 can be reproduced.
 - Every `char *` result is a new NUL-terminated UTF-8 JSON object and **never `NULL`**. A call
   that cannot be made, or a panic, is `{"error": "...", "kind": "badInput" | "unknownOp" |
   "noTransport" | "unsupported" | "internal"}`. A failed read is a result whose `outcome` says
@@ -508,7 +533,8 @@ tested without a C compiler) or the model.
 ## `nuf-ai-usage`
 
 A thin command over `reader_v2` and `wire_v2`, for callers that are no app. `unsafe` is forbidden in
-it, and it is built without `http`: it has no token and makes no request of its own.
+it, and it is built without `direct-read`: it has no token and makes no request of its own.
+`scripts/build-cli-mac.sh` builds it as it is released, without a path of the building machine.
 
 - **Cached only unless told to wait.** `read` without a mode starts nothing and makes no folder.
 - **One deadline.** `--timeout` covers every seat, the wait for another program and the asks
