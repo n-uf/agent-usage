@@ -89,12 +89,8 @@ pub fn collect(folder: &Path, clock: &dyn Clock) -> Collected {
     // newest first by when it was last written, then by name so that the order is one
     files.sort_by(|a, b| b.cmp(a));
     let mut events = Events::new();
-    for (written, path) in files.into_iter().take(MAX_FILES) {
-        // a file last written before the events found holds none that is newer than any of them
-        let found = events.values().map(|(t, _)| t.secs()).min();
-        if found.is_some_and(|t| written < t) {
-            break;
-        }
+    // all of them: an older file may hold an allowance that the newer ones never name
+    for (_, path) in files.into_iter().take(MAX_FILES) {
         scan(&path, now, &mut events);
     }
     let mut windows = Vec::new();
@@ -119,6 +115,7 @@ pub fn collect(folder: &Path, clock: &dyn Clock) -> Collected {
     }
     Collected {
         seat_key: seat_key(folder),
+        identity_changed: false,
         windows,
         credits,
         check: check(CheckOutcome::Ok),

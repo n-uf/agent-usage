@@ -60,16 +60,22 @@ cargo build --release --locked -p agent-usage-ffi --target "$target" \
 lib="$target_dir/$target/release/libagent_usage.a"
 [ -f "$lib" ] || { echo "build-mac: $lib was not built" >&2; exit 1; }
 
-rm -rf "$out"
+# Another build may be linking what is in "$out" right now, so that folder is never emptied: the
+# library is stripped and checked in a folder of this run's own inside it, and at the end each
+# file takes its place by a rename on the one volume. A linker sees the whole old file or the
+# whole new one, and a build that fails a check leaves the old ones as they were.
 mkdir -p "$out"
-cp "$lib" "$out/libagent_usage.a"
+stage="$(mktemp -d "$out/.stage.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+new="$stage/libagent_usage.a"
+cp "$lib" "$new"
 # The profile has no debug information of ours, but the standard library's own comes along in
 # the archive (over 20 MB of it). -S takes the debugging symbols out and leaves the ones a host
 # links against; panics still unwind, which needs none of it.
 # (ZERO_AR_DATE: no time of day in the archive, so that the same source gives the same sha256)
-ZERO_AR_DATE=1 strip -S "$out/libagent_usage.a"
-cp crates/agent-usage-ffi/include/agent_usage.h "$out/agent_usage.h"
-cp crates/agent-usage-ffi/include/module.modulemap "$out/module.modulemap"
+ZERO_AR_DATE=1 strip -S "$new"
+cp crates/agent-usage-ffi/include/agent_usage.h "$stage/agent_usage.h"
+cp crates/agent-usage-ffi/include/module.modulemap "$stage/module.modulemap"
 
 # The checks must not pass on a library they could not read. Each tool's output is taken into a
 # variable first, so a tool that fails stops the script; in `tool | grep` the failure would look
@@ -82,8 +88,8 @@ die() { echo "build-mac: $*" >&2; exit 1; }
 nm_flags=()
 nm_help="$(nm --help 2>&1 || true)"
 case "$nm_help" in *--no-llvm-bc*) nm_flags=(--no-llvm-bc) ;; esac
-undefined="$(nm ${nm_flags[@]+"${nm_flags[@]}"} -u "$out/libagent_usage.a")" || die "nm could not read the library"
-members="$(ar t "$out/libagent_usage.a" | grep -v '^__\.SYMDEF' | sort)" || die "ar could not list the library"
+undefined="$(nm ${nm_flags[@]+"${nm_flags[@]}"} -u "$new")" || die "nm could not read the library"
+members="$(ar t "$new" | grep -v '^__\.SYMDEF' | sort)" || die "ar could not list the library"
 unread="$(comm -23 <(echo "$members") <(sed -n 's/:$//p' <<<"$undefined" | sort))"
 [ -z "$unread" ] || die "nm did not read these members of the library:
 $(head -5 <<<"$unread")"
@@ -94,7 +100,7 @@ if grep -E '_Sec[A-Z][A-Za-z]*|Security' <<<"$undefined" >/dev/null; then
     grep -E '_Sec[A-Z][A-Za-z]*|Security' <<<"$undefined" | sort -u | head >&2
     exit 1
 fi
-text="$(strings -a "$out/libagent_usage.a")" || die "strings could not read the library"
+text="$(strings -a "$new")" || die "strings could not read the library"
 [ -n "$text" ] || die "strings found nothing in the library"
 if grep -E '/usr/bin/security' <<<"$text" >/dev/null; then
     die "the library names the security tool"
@@ -110,13 +116,18 @@ for needle in "$HOME" "$root"; do
 done
 
 # the deployment target is what was asked for
-load_commands="$(otool -l "$out/libagent_usage.a")" || die "otool could not read the library"
+load_commands="$(otool -l "$new")" || die "otool could not read the library"
 minos="$(awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}' <<<"$load_commands")"
 echo "minos: ${minos:-unknown}"
 [ "${minos:-}" = "13.0" ] || { echo "build-mac: expected minos 13.0" >&2; exit 1; }
 
 # the debugging symbols are gone
 if grep -E 'sectname __debug_' <<<"$load_commands" >/dev/null; then die "the library still holds debug sections"; fi
+
+# every check passed: into place, the library last
+for f in agent_usage.h module.modulemap libagent_usage.a; do
+    mv -f "$stage/$f" "$out/$f"
+done
 
 size="$(stat -f %z "$out/libagent_usage.a")"
 echo "libagent_usage.a (${out#"$root"/}): $size bytes"

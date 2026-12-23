@@ -14,9 +14,9 @@
 //! - A write is a temporary file in the same folder, flushed and renamed over the target, so a
 //!   reader sees the old record or the new one. A record of a newer format is left alone.
 
-use crate::paths::{make_private_below, own_folder};
+use crate::paths::{make_private_below, own_folder, without_slash};
 use agent_usage_model::v2::{
-    seat::is_slug, RecordError, RecordV2, SeatKey, MAX_RECORD_BYTES, SCHEMA_VERSION,
+    seat::is_slug, CheckOutcome, RecordError, RecordV2, SeatKey, MAX_RECORD_BYTES, SCHEMA_VERSION,
 };
 use serde_json::Value;
 use std::fmt;
@@ -97,11 +97,6 @@ pub fn read_record(root: &Path, seat_key: &SeatKey, product: &str) -> Option<Rec
     (record.seat_key == *seat_key && record.product == product).then_some(record)
 }
 
-/// `link/` is looked at through the link; `link` is the link.
-fn without_slash(path: &Path) -> PathBuf {
-    path.components().collect()
-}
-
 /// A file's JSON: a regular file of this user's of a sane size, opened without following a link
 /// or waiting on a pipe.
 fn read_json(path: &Path) -> Option<Value> {
@@ -129,9 +124,23 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Writes `record` under its owner's `root` (made, owner-only, when absent). `still_true` is
-/// asked last, with the new file complete beside the old one: the account may have been switched
-/// while it was written. `Ok(false)`: it said no, and nothing changed.
+/// The record as others may read it: that the source gave nothing just now, and not that it was
+/// this user's own access that failed ([`CheckOutcome::is_local`]).
+fn for_others(record: &RecordV2) -> RecordV2 {
+    let mut shared = record.clone();
+    for c in &mut shared.checks {
+        if c.outcome.is_local() {
+            c.outcome = CheckOutcome::Unavailable;
+            c.failure_stage = None;
+        }
+    }
+    shared
+}
+
+/// Writes `record` under its owner's `root` (made, owner-only, when absent), an outcome about
+/// this user's own access as `unavailable`. `still_true` is asked last, with the new file complete
+/// beside the old one: the account may have been switched while it was written. `Ok(false)`: it
+/// said no, and nothing changed.
 ///
 /// Call with the owner's write lock held ([`crate::reader_v2`] does).
 pub fn write_record(
@@ -143,7 +152,7 @@ pub fn write_record(
     if !root.is_absolute() {
         return Err(StoreError::Io("the root is not absolute".into()));
     }
-    let mut text = record.to_value().to_string();
+    let mut text = for_others(record).to_value().to_string();
     text.push('\n');
     if text.len() > MAX_RECORD_BYTES {
         return Err(StoreError::Invalid(RecordError::Bad("size")));

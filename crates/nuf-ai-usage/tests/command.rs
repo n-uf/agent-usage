@@ -27,6 +27,8 @@ while IFS= read -r line; do
     *'"initialize"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"ask-1","response":{"account":{"email":"ann@example.com","organization":"Side Lab"}}}}' ;;
     *'"get_usage"'*)
       sleep 0.3
+      # the folder signs in elsewhere while it runs
+      [ -f "$dir/switch-to.json" ] && mv "$dir/switch-to.json" "$dir/.claude.json"
       if [ "$mode" = empty ]; then limits=null
       else limits='{"five_hour":{"utilization":33,"resets_at":"2099-01-15T10:00:00Z"},"seven_day":{"utilization":8,"resets_at":"2099-01-20T00:00:00Z"}}'; fi
       echo '{"type":"control_response","response":{"subtype":"success","request_id":"ask-2","response":{"rate_limits_available":true,"rate_limits":'"$limits"'}}}' ;;
@@ -68,11 +70,27 @@ impl Home {
     fn profile(&self, name: &str, organization: &str, label: &str) {
         let dir = self.dir.join(name);
         fs::create_dir(&dir).unwrap();
-        let record = json!({"oauthAccount": {
+        fs::write(dir.join(".claude.json"), self.sign_in(organization, label)).unwrap();
+    }
+    fn sign_in(&self, organization: &str, label: &str) -> String {
+        json!({"oauthAccount": {
             "accountUuid": self.account, "organizationUuid": organization,
             "emailAddress": "ann@example.com", "organizationName": label,
-        }});
-        fs::write(dir.join(".claude.json"), record.to_string()).unwrap();
+        }})
+        .to_string()
+    }
+    /// Every file under the owner's root, with what is in it.
+    fn records(&self) -> Vec<(PathBuf, String)> {
+        let (mut out, mut left) = (Vec::new(), vec![self.root()]);
+        while let Some(p) = left.pop() {
+            if p.is_dir() {
+                left.extend(fs::read_dir(&p).unwrap().flatten().map(|e| e.path()));
+            } else if p.exists() {
+                out.push((p.clone(), fs::read_to_string(&p).unwrap()));
+            }
+        }
+        out.sort();
+        out
     }
     fn seat(&self, organization: &str) -> SeatKey {
         seat_key("anthropic", &self.account, Some(organization)).unwrap()
@@ -264,7 +282,79 @@ fn two_seats_are_two_results_and_two_folders_of_one_are_one() {
         .unwrap();
     assert_eq!(team["snapshot"], Value::Null);
     assert_eq!(team["checks"][0]["failureStage"], "identity");
+    assert_eq!(team["degraded"], "identity_changed");
+    assert_eq!(team["published"], false);
     assert!(results.iter().any(|r| r["refresh"] == "refreshed"));
+    // and it is filed under neither seat
+    let files = h.records();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].1.contains(one.as_str()) && !files[0].1.contains("identity"));
+}
+
+#[test]
+fn labels_that_fit_two_folders_are_shown_and_not_kept() {
+    let h = Home::new();
+    h.profile(".claude-twin", "org-2", "Side Lab");
+    let v = h.read(&["--wait"]);
+    let results = v["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    for r in results {
+        assert_eq!(r["seatKey"], Value::Null, "{r}");
+        assert_eq!(r["published"], false);
+        assert_eq!(r["automatedActionAllowed"], false);
+        assert_eq!(r["refresh"], "refreshed");
+        assert_eq!(r["snapshot"]["windows"][0]["used"], "33");
+        assert_eq!(r["degraded"], Value::Null);
+    }
+    assert!(!h.root().exists(), "{:?}", h.records());
+}
+
+#[test]
+fn a_sign_in_that_changes_while_claude_runs_is_filed_under_neither_seat() {
+    let switch = |h: &Home| {
+        let to = h.sign_in("org-2", "Side Lab");
+        fs::write(h.work().join("switch-to.json"), to).unwrap();
+    };
+    let h = Home::new();
+    switch(&h);
+    let r = &h.read(&["--wait"])["results"][0];
+    assert_eq!(r["degraded"], "identity_changed", "{r}");
+    assert_eq!(
+        (&r["published"], &r["refresh"]),
+        (&json!(false), &json!("failed"))
+    );
+    assert_eq!(r["snapshot"], Value::Null);
+    assert!(!h.root().exists(), "{:?}", h.records());
+
+    // a record that was there stays as it was, to the byte
+    let h = Home::new();
+    h.read(&["--wait"]);
+    // (without its check, so that claude is asked again at once)
+    let (path, text) = h.records().remove(0);
+    let mut record: Value = serde_json::from_str(&text).unwrap();
+    record["checks"] = json!([]);
+    fs::write(&path, record.to_string()).unwrap();
+    let before = h.records();
+    switch(&h);
+    let r = &h.read(&["--wait", "--max-age", "0"])["results"][0];
+    assert_eq!(h.runs(), 2);
+    assert_eq!(r["degraded"], "identity_changed", "{r}");
+    assert_eq!(r["published"], false);
+    assert_eq!(h.records(), before);
+}
+
+#[test]
+fn reading_the_files_makes_no_folder_for_them() {
+    let h = Home::new();
+    // (the command's own folder may be there already: another run of it by this user)
+    let own = user_temp_lock_root().unwrap().with_file_name("cli");
+    let there = own.exists();
+    let mut c = bare(&["read", "--json", "--cached-only"]);
+    c.arg("--home").arg(&h.dir);
+    let v = answer(c.output().unwrap());
+    assert_eq!(v["results"][0]["snapshot"], Value::Null);
+    assert_eq!(own.exists(), there);
+    assert!(!h.root().exists());
 }
 
 #[test]
@@ -386,6 +476,7 @@ fn a_signal_takes_the_child_along() {
             told.elapsed()
         );
         assert!(o.stdout.is_empty(), "an answer nobody waits for");
+        assert!(!h.root().exists(), "{signal}: {:?}", h.records());
         std::thread::sleep(Duration::from_millis(100));
         for pid in ["pid.txt", "helper.txt"] {
             assert!(!alive(&h.note(pid)), "{signal}: {pid}");

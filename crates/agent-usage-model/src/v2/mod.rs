@@ -863,9 +863,10 @@ impl RecordV2 {
         }
         for (i, a) in self.windows.iter().enumerate() {
             let twice = self.windows[..i].iter().any(|b| {
-                (&a.id, &a.scope, &a.cadence, &a.unit, &a.source)
-                    == (&b.id, &b.scope, &b.cadence, &b.unit, &b.source)
-                    && (a.resets_at, &a.period_id) == (b.resets_at, &b.period_id)
+                (&a.id, &a.scope, &a.cadence, &a.unit, &a.currency)
+                    == (&b.id, &b.scope, &b.cadence, &b.unit, &b.currency)
+                    && (&a.source, a.resets_at, &a.period_id)
+                        == (&b.source, b.resets_at, &b.period_id)
             });
             if twice {
                 return Err(RecordError::Bad("windows"));

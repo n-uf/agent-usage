@@ -4,7 +4,7 @@ mod v2_common;
 
 use agent_usage_model::claude::oauth_account::{
     bracket_verify_claude, bracket_verify_claude_among, parse_claude_oauth_account,
-    parse_claude_oauth_account_bytes, ClaudeProcessAccount,
+    parse_claude_oauth_account_bytes, ClaudeOauthAccount, ClaudeProcessAccount,
 };
 use agent_usage_model::sha256::sha256_hex;
 use agent_usage_model::v2::seat::{canonical_id, SeatKind};
@@ -151,6 +151,32 @@ fn a_reading_is_attributed_by_all_three_points_or_not_at_all() {
             c["name"]
         );
     }
+}
+
+#[test]
+fn labels_are_the_same_with_white_space_round_them() {
+    let account = |organization: &str, name: Option<&str>| ClaudeOauthAccount {
+        account_uuid: Some("acct-1".into()),
+        organization_uuid: Some(organization.into()),
+        email: Some("ann@example.com".into()),
+        organization_name: name.map(str::to_string),
+    };
+    let own = account("org-1", Some("Sample Org"));
+    let process = ClaudeProcessAccount {
+        email: Some("Ann@example.com ".into()),
+        organization_name: Some("Sample Org\n".into()),
+    };
+    let among = |other| {
+        bracket_verify_claude_among(Some(&own), Some(&process), Some(&own), &[other])
+            .map(|_| ())
+            .map_err(|e| e.code())
+    };
+    // what the process said fits this one as well as the folder's own
+    let twin = account("org-2", Some(" Sample Org\t"));
+    assert_eq!(among(twin), Err("ambiguous_labels"));
+    assert_eq!(among(account("org-1", Some(" Sample Org\t"))), Ok(()));
+    assert_eq!(among(account("org-2", Some("Sample  Org"))), Ok(()));
+    assert_eq!(among(account("org-2", None)), Ok(()));
 }
 
 #[test]

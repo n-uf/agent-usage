@@ -175,7 +175,8 @@ above all, are stripped, and the same source and toolchain give the same bytes.
 the `http` feature (no TLS stack; the host supplies the network), checks that the library has
 no Security.framework symbol and no build-machine path, and prints the sha256 of the three
 files. Build paths are remapped (for Rust and for the C a dependency compiles), so the library
-holds no build path and does not depend on where it was built. This is
+holds no build path and does not depend on where it was built. Each file takes its place by a
+rename after every check has passed, so an app may link while it is rebuilt. This is
 what cl_audit vendors. Link with `-lresolv` (and libSystem, as always); no framework is needed.
 
 `AGENT_USAGE_FEATURES=http scripts/build-mac.sh` adds the collector's own transport (`ureq`

@@ -10,7 +10,7 @@ use agent_usage_collect::reader_v2::{
 use agent_usage_collect::store_v2::{read_record, record_path, write_record, StoreError};
 use agent_usage_model::decimal::Decimal;
 use agent_usage_model::v2::{
-    local_seat_key, Cadence, CheckOutcome, CheckV2, MeterState, Quantities, RecordV2,
+    local_seat_key, Cadence, CheckOutcome, CheckV2, CreditV2, MeterState, Quantities, RecordV2,
     RefreshDisposition, SeatKey, ThrottleScope, TimeBasis, Timestamp, WindowV2,
 };
 use common::{FakeClock, TempDir, NOW};
@@ -66,6 +66,7 @@ fn measured(clock: &dyn Clock, used: &str) -> Collected {
     let now = Timestamp::from_epoch(clock.now()).unwrap();
     Collected {
         seat_key: Some(seat()),
+        identity_changed: false,
         windows: vec![weekly(used, now, SOURCE)],
         credits: Vec::new(),
         check: CheckV2::new(SOURCE, CheckOutcome::Ok, now),
@@ -455,6 +456,25 @@ fn ones_own_trouble_with_access_is_not_told() {
     assert!(text.contains("\"unavailable\"") && !text.contains("no_sign_in"));
 }
 
+#[test]
+fn whoever_writes_a_record_the_file_does_not_tell_it_either() {
+    let m = Machine::new("access-store");
+    for outcome in [CheckOutcome::NoSignIn, CheckOutcome::AccessDenied] {
+        let local = CheckV2 {
+            next_try_at: Some(at(60.0)),
+            ..CheckV2::new(SOURCE, outcome, at(0.0)).at_stage("keychain")
+        };
+        let other = CheckV2::new("status_line", CheckOutcome::Offline, at(0.0)).at_stage("connect");
+        m.publish(&m.own(), &record(vec![], vec![local, other.clone()]));
+        let filed = read_record(&m.own(), &seat(), PRODUCT).unwrap();
+        let expected = CheckV2 {
+            next_try_at: Some(at(60.0)),
+            ..CheckV2::new(SOURCE, CheckOutcome::Unavailable, at(0.0))
+        };
+        assert_eq!(filed.checks, [expected, other]);
+    }
+}
+
 // -- refresh ---------------------------------------------------------------------------------------
 
 #[test]
@@ -681,28 +701,174 @@ fn someone_elses_numbers_are_dropped_at_every_boundary() {
     named_other.seat_key = Some(other.clone());
     let mut unnamed = measured(&NOW_CLOCK, "5");
     unnamed.seat_key = None;
-    let cases: [(Box<dyn Fn() -> bool>, Collected); 4] = [
-        (Box::new(|| true), named_other),
-        (Box::new(|| true), unnamed),
-        // it changed while the source answered, and while the record was written
-        (Box::new(changes_at(0)), measured(&NOW_CLOCK, "5")),
-        (Box::new(|| true), measured(&NOW_CLOCK, "5")),
+    let busy = || Collected::failed(busy(0.0, 900.0));
+    // the attempt, and how many times the identity still holds
+    let cases = [
+        (named_other, u64::MAX),
+        // the source itself saw it change
+        (Collected::of_another_account(SOURCE, at(0.0)), u64::MAX),
+        // it changed while the source answered, whatever it answered
+        (measured(&NOW_CLOCK, "5"), 0),
+        (unnamed, 0),
+        (busy(), 0),
+        // and while the record was written
+        (measured(&NOW_CLOCK, "5"), 1),
+        (busy(), 1),
     ];
-    let last = cases.len() - 1;
-    for (i, (check, got)) in cases.into_iter().enumerate() {
-        m.publish(&m.own(), &old);
-        let commit_check = changes_at(1);
-        let check: &dyn Fn() -> bool = if i == last { &commit_check } else { &*check };
-        let got = ask(&m.policy(), check, got);
+    let path = record_path(&m.own(), &seat(), PRODUCT).unwrap();
+    let there = || {
+        let meta = fs::metadata(&path).unwrap();
+        (meta.ino(), fs::read(&path).unwrap())
+    };
+    let before = there();
+    for (i, (got, holds)) in cases.into_iter().enumerate() {
+        let got = ask(&m.policy(), &changes_at(holds), got);
         assert_eq!(got.result.refresh, RefreshDisposition::Failed, "case {i}");
         assert_eq!(got.degraded, Some(Degraded::IdentityChanged), "case {i}");
+        assert!(!got.published, "case {i}");
         assert_eq!(used(&got.result), "54", "case {i}");
         let check = &got.result.checks[0];
+        assert_eq!(check.outcome, CheckOutcome::Unavailable, "case {i}");
         assert_eq!(check.failure_stage.as_deref(), Some("identity"));
-        let kept = read_record(&m.own(), &seat(), PRODUCT).unwrap();
-        assert_eq!(kept.windows, old.windows, "case {i}");
+        assert_eq!(check.next_try_at, None, "case {i}");
+        // neither seat's file was touched, not even with the same bytes
+        assert_eq!(there(), before, "case {i}");
         assert_eq!(read_record(&m.own(), &other, PRODUCT), None);
+        let beside = fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(beside, 1, "case {i}");
     }
+}
+
+#[test]
+fn numbers_nobody_can_attribute_are_shown_and_not_filed() {
+    let m = Machine::new("unattributed");
+    let unnamed = || {
+        let mut c = measured(&NOW_CLOCK, "5");
+        c.seat_key = None;
+        c
+    };
+    let shown = |got: Refreshed| {
+        assert_eq!(got.result.seat_key, None);
+        assert_eq!(got.result.refresh, RefreshDisposition::Refreshed);
+        assert!(got.result.withhold_automation && !got.published);
+        assert_eq!(used(&got.result), "5", "its own, and not what the seat has");
+        assert_eq!(got.result.checks[0].outcome, CheckOutcome::Ok);
+        got.degraded
+    };
+    assert_eq!(shown(m.refresh(&m.policy(), &NOW_CLOCK, unnamed)), None);
+    assert!(!m.own().exists());
+    // what other programs and this one filed under the seat stays beside it, untouched
+    let old = record(vec![weekly("54", at(-900.0), SOURCE)], vec![]);
+    m.publish(&m.own(), &old);
+    m.publish(&m.peer(), &old);
+    let path = record_path(&m.own(), &seat(), PRODUCT).unwrap();
+    let before = fs::metadata(&path).unwrap().ino();
+    assert_eq!(shown(m.refresh(&m.policy(), &NOW_CLOCK, unnamed)), None);
+    assert_eq!(fs::metadata(&path).unwrap().ino(), before);
+    assert_eq!(read_record(&m.own(), &seat(), PRODUCT), Some(old));
+    // that it could not be coordinated is still said
+    let policy = RefreshPolicy {
+        lock_root: Some(m.dir.path().join("no-such-folder")),
+        ..m.policy()
+    };
+    let got = shown(m.refresh(&policy, &NOW_CLOCK, unnamed));
+    assert_eq!(got, Some(Degraded::LockUnavailable));
+}
+
+#[test]
+fn a_lock_folder_is_ones_own_and_a_root_is_one_however_it_is_spelled() {
+    let m = Machine::new("lock-root");
+    let r = record(vec![weekly("54", at(0.0), SOURCE)], vec![]);
+    let slashed = |p: &Path| PathBuf::from(format!("{}/", p.display()));
+    let see = |locks: &Path, root: &Path| {
+        observe_with(Some(locks), root, &r, &|| true, &NOW_CLOCK).map_err(|e| e.to_string())
+    };
+    see(&m.locks(), &m.own()).unwrap();
+    see(&slashed(&m.locks()), &slashed(&m.own())).unwrap();
+    let locks = || fs::read_dir(m.locks()).unwrap().count();
+    assert_eq!(locks(), 1, "two spellings of one root took two locks");
+    // a link, with a slash or not, a folder that others can write to, and none
+    let link = m.dir.path().join("linked-locks");
+    symlink(m.locks(), &link).unwrap();
+    let open = m.dir.path().join("open-locks");
+    fs::create_dir(&open).unwrap();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o777)).unwrap();
+    let none = m.dir.path().join("no-such-folder");
+    for bad in [link.clone(), slashed(&link), open.clone(), none] {
+        assert!(see(&bad, &m.peer()).is_err(), "{bad:?}");
+        let policy = RefreshPolicy {
+            lock_root: Some(bad),
+            ..m.policy()
+        };
+        let clock = FakeClock::new(NOW + 600.0);
+        let got = m.refresh(&policy, &*clock, || measured(&*clock, "60"));
+        assert_eq!(got.degraded, Some(Degraded::LockUnavailable));
+        assert!(!got.published);
+        assert_eq!(used(&got.result), "60");
+    }
+    assert!(!m.peer().exists());
+    assert_eq!((locks(), fs::read_dir(&open).unwrap().count()), (1, 0));
+}
+
+#[test]
+fn meters_apart_by_cadence_unit_or_currency_do_not_replace_each_other() {
+    let m = Machine::new("meters");
+    let see = |windows: Vec<WindowV2>, credits: Vec<CreditV2>| {
+        let mut r = record(windows, vec![]);
+        r.credits = credits;
+        observe_with(Some(&m.locks()), &m.own(), &r, &|| true, &NOW_CLOCK).unwrap();
+        read_record(&m.own(), &seat(), PRODUCT).unwrap()
+    };
+    let with = |offset: f64, change: &dyn Fn(&mut WindowV2)| {
+        let mut w = weekly("54", at(offset), SOURCE);
+        change(&mut w);
+        w
+    };
+    let money = |currency: &'static str| {
+        move |w: &mut WindowV2| {
+            w.unit = "money".into();
+            w.currency = Some(currency.into());
+        }
+    };
+    see(vec![with(-60.0, &|_| {})], vec![]);
+    see(
+        vec![with(-50.0, &|w| {
+            w.cadence = Cadence::Fixed { seconds: 604_800 }
+        })],
+        vec![],
+    );
+    see(vec![with(-40.0, &|w| w.unit = "hours".into())], vec![]);
+    see(vec![with(-30.0, &money("EUR"))], vec![]);
+    let kept = see(vec![with(-20.0, &money("USD"))], vec![]);
+    assert_eq!(kept.windows.len(), 5, "{:?}", kept.windows);
+    // the same meter does
+    let kept = see(vec![with(-10.0, &money("USD"))], vec![]);
+    assert_eq!(kept.windows.len(), 5);
+    assert!(kept.windows.iter().all(|w| w.observed_at != at(-20.0)));
+
+    let balance = |offset: f64, unit: &str, currency: Option<&str>| CreditV2 {
+        id: "extra".into(),
+        scope: "all".into(),
+        unit: unit.into(),
+        currency: currency.map(str::to_string),
+        quantities: Quantities {
+            remaining: Decimal::parse("7.50"),
+            ..Quantities::default()
+        },
+        unlimited: false,
+        enabled: None,
+        exhausted: None,
+        expires_at: None,
+        observed_at: at(offset),
+        time_basis: TimeBasis::Capture,
+        source: SOURCE.into(),
+    };
+    see(vec![], vec![balance(-40.0, "credits", None)]);
+    see(vec![], vec![balance(-30.0, "money", Some("EUR"))]);
+    let kept = see(vec![], vec![balance(-20.0, "money", Some("USD"))]);
+    assert_eq!(kept.credits.len(), 3, "{:?}", kept.credits);
+    let kept = see(vec![], vec![balance(-10.0, "money", Some("USD"))]);
+    assert_eq!(kept.credits.len(), 3);
 }
 
 #[test]

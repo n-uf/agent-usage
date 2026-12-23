@@ -13,7 +13,8 @@
 
 use crate::clock::Clock;
 use crate::lock::FileLock;
-use crate::paths::user_temp_lock_root;
+use crate::paths::{own_folder, user_temp_lock_root, without_slash};
+use crate::process::groups::stopped_by;
 use crate::store_v2::{read_record, write_record, StoreError};
 use agent_usage_model::sha256::sha256_hex;
 use agent_usage_model::v2::seat::is_slug;
@@ -165,12 +166,25 @@ pub fn observe_with(
     }
 }
 
+/// The user's own lock folder, or the one `given`: a plain folder of this user's as well.
 fn lock_folder(given: Option<&Path>) -> io::Result<PathBuf> {
-    given.map_or_else(user_temp_lock_root, |p| Ok(p.to_path_buf()))
+    let Some(given) = given else {
+        return user_temp_lock_root();
+    };
+    let dir = without_slash(given);
+    own_folder(&dir)?;
+    Ok(dir)
+}
+
+/// The lock that writers under one root take in turn, however each of them spells the root.
+fn write_lock_name(owner_root: &Path) -> String {
+    let root = without_slash(owner_root);
+    let hash = sha256_hex(root.as_os_str().as_encoded_bytes());
+    format!("write-{}.lock", &hash[..16])
 }
 
 /// Merges `fresh` into the owner's record and writes it. Returns the merged record either way
-/// (this caller's own outcomes as they are, which the file does not say).
+/// (this caller's own outcomes as they are, which the file does not say: [`write_record`]).
 fn commit(
     lock_root: Option<&Path>,
     owner_root: &Path,
@@ -179,22 +193,12 @@ fn commit(
     now: Timestamp,
 ) -> (RecordV2, Result<bool, StoreError>) {
     // several processes of one owner may write one record: each reads, merges and writes in turn
-    let name = sha256_hex(owner_root.as_os_str().as_encoded_bytes());
-    let guard = lock_folder(lock_root).and_then(|dir| {
-        FileLock::acquire(&dir.join(format!("write-{}.lock", &name[..16])), WRITE_WAIT)
-    });
+    let guard = lock_folder(lock_root)
+        .and_then(|dir| FileLock::acquire(&dir.join(write_lock_name(owner_root)), WRITE_WAIT));
     let before = read_record(owner_root, &fresh.seat_key, &fresh.product);
     let merged = merge(before, fresh, now);
-    let mut shared = merged.clone();
-    for c in &mut shared.checks {
-        // others learn that the source gave nothing just now, and not why
-        if c.outcome.is_local() {
-            c.outcome = CheckOutcome::Unavailable;
-            c.failure_stage = None;
-        }
-    }
     let written = match guard {
-        Ok(_held) => write_record(owner_root, &shared, identity_check),
+        Ok(_held) => write_record(owner_root, &merged, identity_check),
         Err(e) => Err(e.into()),
     };
     (merged, written)
@@ -213,13 +217,24 @@ fn merge(before: Option<RecordV2>, fresh: &RecordV2, now: Timestamp) -> RecordV2
     out.windows = newer(
         before.windows.into_iter().filter(|w| sane(w.observed_at)),
         out.windows,
-        |w| (w.id.clone(), w.scope.clone(), w.source.clone()),
+        |w| {
+            let meter = (w.id.clone(), w.scope.clone(), w.cadence.clone());
+            (meter, w.unit.clone(), w.currency.clone(), w.source.clone())
+        },
         |w| w.observed_at,
     );
     out.credits = newer(
         before.credits.into_iter().filter(|c| sane(c.observed_at)),
         out.credits,
-        |c| (c.id.clone(), c.scope.clone(), c.source.clone()),
+        |c| {
+            let balance = (c.id.clone(), c.scope.clone());
+            (
+                balance,
+                c.unit.clone(),
+                c.currency.clone(),
+                c.source.clone(),
+            )
+        },
         |c| c.observed_at,
     );
     for c in before.checks {
@@ -246,7 +261,8 @@ fn merge(before: Option<RecordV2>, fresh: &RecordV2, now: Timestamp) -> RecordV2
     out
 }
 
-/// For each meter of each source, the entries seen last: the old ones where nothing newer came,
+/// For each meter of each source (what `key` says, as the selection tells meters apart), the
+/// entries seen last: the old ones where nothing newer came,
 /// all the new ones where something did.
 fn newer<T, K: PartialEq>(
     old: impl Iterator<Item = T>,
@@ -311,6 +327,9 @@ impl RefreshPolicy {
 pub struct Collected {
     /// Whose the measurements are, when the source could show it; `None`: not attributed.
     pub seat_key: Option<SeatKey>,
+    /// The source saw the account change under it, or answered for another one than was asked
+    /// about. Then there is no measurement, and the attempt says nothing about either seat.
+    pub identity_changed: bool,
     pub windows: Vec<WindowV2>,
     pub credits: Vec<CreditV2>,
     /// The attempt's outcome. Its `checked_at` is set when it is committed.
@@ -323,10 +342,20 @@ impl Collected {
     pub fn failed(check: CheckV2) -> Collected {
         Collected {
             seat_key: None,
+            identity_changed: false,
             windows: Vec::new(),
             credits: Vec::new(),
             check,
             pool: None,
+        }
+    }
+
+    /// An attempt that met another account than the one it was about.
+    pub fn of_another_account(source: &str, now: Timestamp) -> Collected {
+        let check = CheckV2::new(source, CheckOutcome::Unavailable, now).at_stage("identity");
+        Collected {
+            identity_changed: true,
+            ..Collected::failed(check)
         }
     }
 }
@@ -361,8 +390,16 @@ impl Refreshed {
     }
 }
 
-/// One refresh of a seat and product: see the module's words. `identity_check` is asked again
-/// right before the attempt is committed. `source_fn` runs at most once, with the lock held.
+/// One refresh of a seat and product: see the module's words. `identity_check` says whether the
+/// seat is still the one to file under, and is asked again right before the attempt is committed.
+/// `source_fn` runs at most once, with the lock held.
+///
+/// Three kinds of attempt are filed nowhere, neither as measurements nor as a failed check:
+///
+/// - the account changed, or the answer is another's: the result is what was known before, with
+///   [`Degraded::IdentityChanged`];
+/// - nobody can say whose the measurements are: the result is [`unverified`];
+/// - this process was told to stop.
 #[allow(clippy::too_many_arguments)]
 pub fn refresh<F>(
     owner_root: &Path,
@@ -438,77 +475,80 @@ where
     let mut got = source_fn();
     let at = now()?;
     got.check.checked_at = at;
-    let attributed = got.seat_key.as_ref() == Some(seat_key);
-    // measurements that are somebody else's, or nobody can say whose, are dropped: what is
-    // recorded is that the source could not be used, so that not every waiter tries again
-    let dropped = || {
-        let check = CheckV2::new(&policy.source, CheckOutcome::Unavailable, at);
-        Collected::failed(check.at_stage("identity"))
-    };
-    if got.check.outcome == CheckOutcome::Ok && !(attributed && identity_check()) {
-        got = dropped();
-        degraded = Some(Degraded::IdentityChanged);
-    }
-    let record_of = |got: Collected| {
-        let mut fresh = RecordV2::new(seat_key.clone(), product);
-        fresh.windows = got.windows;
-        fresh.credits = got.credits;
-        fresh.checks = vec![got.check];
-        fresh.pool = got.pool;
-        if fresh.validate().is_ok() {
-            return fresh;
-        }
-        // an entry the contract does not allow: nothing of the attempt is used
-        let mut refused = RecordV2::new(seat_key.clone(), product);
-        let source = &policy.source;
-        refused.checks = vec![CheckV2::new(source, CheckOutcome::InvalidResponse, at)];
-        refused
-    };
-    let locks = policy.lock_root.as_deref();
-    let fresh = record_of(got);
-    let mut outcome = fresh.checks[0].outcome;
-    // a failed attempt says nothing about an account, so there is nothing to have changed
-    let still_true = || outcome != CheckOutcome::Ok || identity_check();
-    let (mut own, mut written) = commit(locks, owner_root, &fresh, &still_true, at);
-    if written == Ok(false) {
-        degraded = Some(Degraded::IdentityChanged);
-        (own, written) = commit(locks, owner_root, &record_of(dropped()), &|| true, at);
-        outcome = CheckOutcome::Unavailable;
-    }
-    if let Err(e) = &written {
-        degraded = degraded.or(Some(match e {
-            StoreError::NewerFormat => Degraded::NewerFormat,
-            _ => Degraded::StoreUnavailable,
-        }));
-    }
-    let published = written == Ok(true);
-    let mut records = load(
-        &Roots {
+    // what the peers have and this caller's own record, as it is or as it would have been
+    let select = |own: RecordV2, how: RefreshDisposition| {
+        let peers = Roots {
             owner: None,
             peers: roots.peers.clone(),
-        },
-        seat_key,
-        product,
-    );
-    records.push((Origin::Own, own));
-    let result = select_peek_from(
-        &inputs(&records),
-        seat_key,
-        product,
-        at,
-        policy.max_age_secs,
-    );
-    let mut out = Refreshed::unshared(
-        result,
-        if outcome == CheckOutcome::Ok {
-            RefreshDisposition::Refreshed
-        } else {
-            RefreshDisposition::Failed
-        },
-    );
-    out.published = published;
-    out.degraded = degraded;
-    Ok(out)
+        };
+        let mut records = load(&peers, seat_key, product);
+        records.push((Origin::Own, own));
+        let inputs = inputs(&records);
+        let result = select_peek_from(&inputs, seat_key, product, at, policy.max_age_secs);
+        Refreshed::unshared(result, how)
+    };
+    // the caller is told what happened, and no file is
+    let changed = || {
+        let met = Collected::of_another_account(&policy.source, at);
+        let mut attempt = RecordV2::new(seat_key.clone(), product);
+        attempt.checks = vec![met.check];
+        let before = read_record(owner_root, seat_key, product);
+        Refreshed {
+            degraded: Some(Degraded::IdentityChanged),
+            ..select(merge(before, &attempt, at), RefreshDisposition::Failed)
+        }
+    };
+    // an attempt that a signal cut short says nothing about the source
+    let cancelled = || stopped_by().is_some();
+    if cancelled() {
+        return Ok(Refreshed::unshared(result, RefreshDisposition::Failed));
+    }
+    let of_another = got.seat_key.as_ref().is_some_and(|k| k != seat_key);
+    if got.identity_changed || of_another || !identity_check() {
+        return Ok(changed());
+    }
+    if got.check.outcome == CheckOutcome::Ok && got.seat_key.is_none() {
+        let result = unverified(&got, seat_key, product, at, policy.max_age_secs);
+        let how = result.refresh;
+        return Ok(Refreshed {
+            degraded,
+            ..Refreshed::unshared(result, how)
+        });
+    }
+
+    let mut fresh = RecordV2::new(seat_key.clone(), product);
+    fresh.windows = got.windows;
+    fresh.credits = got.credits;
+    fresh.checks = vec![got.check];
+    fresh.pool = got.pool;
+    if fresh.validate().is_err() {
+        // an entry the contract does not allow: nothing of the attempt is used
+        fresh = RecordV2::new(seat_key.clone(), product);
+        let refused = CheckV2::new(&policy.source, CheckOutcome::InvalidResponse, at);
+        fresh.checks = vec![refused];
+    }
+    let how = if fresh.checks[0].outcome == CheckOutcome::Ok {
+        RefreshDisposition::Refreshed
+    } else {
+        RefreshDisposition::Failed
+    };
+    let still_true = || !cancelled() && identity_check();
+    let locks = policy.lock_root.as_deref();
+    let (own, written) = commit(locks, owner_root, &fresh, &still_true, at);
+    match written {
+        Ok(true) => {}
+        Ok(false) if cancelled() => {
+            return Ok(Refreshed::unshared(result, RefreshDisposition::Failed));
+        }
+        Ok(false) => return Ok(changed()),
+        Err(StoreError::NewerFormat) => degraded = degraded.or(Some(Degraded::NewerFormat)),
+        Err(_) => degraded = degraded.or(Some(Degraded::StoreUnavailable)),
+    }
+    Ok(Refreshed {
+        published: written == Ok(true),
+        degraded,
+        ..select(own, how)
+    })
 }
 
 /// Why the source need not or may not be asked now.
