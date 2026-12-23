@@ -40,8 +40,11 @@ needs a new version and, for a record, a new folder beside `v2`.
 starts and again after it answers, and take the process's own word (address and organization
 name) from its `initialize` answer. Publish only when both ids are there and equal in both reads,
 the process's word agrees with the record, and no other known folder has the same words under
-other ids. Anything else is `fixtures/identity.json`'s `bracket` errors: show it locally, publish
-nothing.
+other ids. Anything else is `fixtures/identity.json`'s `bracket` errors, and publishes nothing, a
+failed check included. When the account changed or the process runs on another one
+(`switched_during_read`, `process_mismatch`, or the folder names another seat right before the
+write), drop the numbers and answer `degraded: "identity_changed"`. Otherwise show them locally,
+with `seatKey: null`.
 
 ## Files
 
@@ -87,9 +90,11 @@ For one seat, product, time and maximum age:
    one wins and the result says `capture_regression`. For the product `claude` the dated one also
    wins over a capture at most 60 seconds later. Otherwise the later capture wins.
 6. **Ties** at one moment go by source (`subscription_api`, `provider_api`, `status_line`,
-   `claude_code`, `codex_sessions`, `antigravity_cli`, then by name), then to more use, then to a
-   refusal, then by the entry's JSON text with sorted members. Two observations of one source and
-   moment that differ are `conflicting_values`.
+   `claude_code`, `codex_sessions`, `antigravity_cli`, then by name), then to more use (`used`, or
+   `limit` less `remaining`), then to less `remaining`, then to a refusal, then by the entry's JSON
+   text with sorted members. A quantity that is not known comes after every one that is, so that
+   any number of entries have one order. Two observations of one source and moment that differ are
+   `conflicting_values`.
 7. **Balances:** the newest, and no regression rule, since a top-up lowers what is used.
 8. **Checks:** the latest per source, in source-name order. At one moment a failure goes before a
    success, in the order `busy`, `access_denied`, `no_sign_in`, `no_plan`, `invalid_response`,

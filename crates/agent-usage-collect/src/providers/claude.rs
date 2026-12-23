@@ -149,7 +149,8 @@ impl ClaudeSource {
 
     /// Asks once. The seat is there only when it is proven; what was measured is returned either
     /// way, for its caller's own eyes when there is no seat. An answer that belongs to another
-    /// account than the folder's is dropped.
+    /// account than the folder's, or to a folder that changed its account meanwhile, is dropped
+    /// ([`Collected::identity_changed`]).
     pub fn collect(&self, clock: &dyn Clock) -> Collected {
         let before = self.folder.account();
         let mut base = self
@@ -190,11 +191,12 @@ impl ClaudeSource {
             })
         };
         if let Err(IdentityError::SwitchedDuringRead | IdentityError::ProcessMismatch) = seat {
-            return failed(CheckOutcome::Unavailable, Some("identity"));
+            return Collected::of_another_account(SOURCE, now);
         }
         if let Some(u) = &asked.usage {
             return Collected {
                 seat_key: seat.ok(),
+                identity_changed: false,
                 windows: usage::windows_v2(u, &asked.locked_windows, SOURCE, TimeBasis::Capture),
                 credits: usage::credits_v2(u, SOURCE, TimeBasis::Capture),
                 check: CheckV2::new(SOURCE, CheckOutcome::Ok, now),

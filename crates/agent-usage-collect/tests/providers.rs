@@ -126,6 +126,7 @@ fn a_reading_nobody_can_attribute_is_the_callers_own() {
         let got = h.collect();
         assert_eq!(got.check.outcome, CheckOutcome::Ok, "{name}");
         assert_eq!(got.seat_key, None, "{name}");
+        assert!(!got.identity_changed, "{name}");
         assert!(!got.windows.is_empty(), "{name}: to show locally");
     }
 }
@@ -142,12 +143,91 @@ fn another_accounts_answer_is_dropped() {
     let got = h.collect();
     assert!(got.windows.is_empty() && got.seat_key.is_none());
     assert_eq!(got.check.failure_stage.as_deref(), Some("identity"));
+    assert!(got.identity_changed);
     // claude runs on another account than the folder names
     let h = Home::new("claude-mismatch", "ok");
     let mut other = account("org-1");
     other["oauthAccount"]["organizationName"] = json!("Team Org");
     fs::write(h.work().join(".claude.json"), other.to_string()).unwrap();
-    assert!(h.collect().windows.is_empty());
+    let got = h.collect();
+    assert!(got.windows.is_empty() && got.identity_changed);
+}
+
+#[test]
+fn a_claude_refresh_without_a_proven_seat_files_nothing() {
+    let twin = |h: &Home| {
+        let twin = h.path().join(".claude-twin");
+        fs::create_dir(&twin).unwrap();
+        fs::write(twin.join(".claude.json"), account("org-2").to_string()).unwrap();
+    };
+    let never_says = |h: &Home| fs::write(h.work().join("mode"), "never_init").unwrap();
+    let switches = |h: &Home| {
+        let to = account("org-2").to_string();
+        fs::write(h.work().join("switch-to.json"), to).unwrap();
+    };
+    let signs_out = |h: &Home| fs::write(h.work().join("switch-to.json"), "{}").unwrap();
+    let another = |h: &Home| {
+        let mut other = account("org-1");
+        other["oauthAccount"]["organizationName"] = json!("Team Org");
+        fs::write(h.work().join(".claude.json"), other.to_string()).unwrap();
+    };
+    type Prepare<'a> = &'a dyn Fn(&Home);
+    let cases: [(&str, Prepare, bool); 5] = [
+        ("a twin", &twin, false),
+        ("never says who it is", &never_says, false),
+        ("switches", &switches, true),
+        ("signs out", &signs_out, true),
+        ("is another", &another, true),
+    ];
+    for (name, prepare, changed) in cases {
+        // with no record there, and with one from before
+        for seen_before in [false, true] {
+            let h = Home::new("claude-nothing-filed", "ok");
+            let (root, locks) = (h.path().join("root"), h.path().join("locks"));
+            fs::create_dir(&locks).unwrap();
+            let ask = |now: f64| {
+                let request = json!({
+                    "now": now, "ownerRoot": root, "lockRoot": locks, "timeoutSecs": 10,
+                    "manual": true,
+                    "source": {"kind": "claude_code", "claude": fake_claude(),
+                               "configDir": h.work(), "home": h.path()},
+                });
+                wire_v2::refresh(&request).unwrap()
+            };
+            if seen_before {
+                assert_eq!(ask(NOW - 60.0)["published"], true, "{name}");
+            }
+            let before = files(&root);
+            prepare(&h);
+            let got = ask(NOW);
+            assert_eq!(files(&root), before, "{name}");
+            assert_eq!(got["published"], false, "{name}: {got}");
+            if changed {
+                assert_eq!(got["degraded"], "identity_changed", "{name}: {got}");
+                assert_eq!(got["refresh"], "failed", "{name}");
+                assert_eq!(got["checks"][0]["failureStage"], "identity", "{name}");
+            } else {
+                assert_eq!(got["degraded"], Value::Null, "{name}: {got}");
+                assert_eq!(got["seatKey"], Value::Null, "{name}");
+                assert_eq!(got["automatedActionAllowed"], false, "{name}");
+                assert_eq!(got["snapshot"]["windows"][0]["used"], "33", "{name}");
+            }
+        }
+    }
+}
+
+/// Every file under `root`, with its bytes.
+fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let (mut out, mut left) = (Vec::new(), vec![root.to_path_buf()]);
+    while let Some(p) = left.pop() {
+        if p.is_dir() {
+            left.extend(fs::read_dir(&p).unwrap().flatten().map(|e| e.path()));
+        } else if p.exists() {
+            out.push((p.clone(), fs::read(&p).unwrap()));
+        }
+    }
+    out.sort();
+    out
 }
 
 #[test]
@@ -390,6 +470,35 @@ fn the_newest_event_wins_whatever_file_it_is_in() {
             row("weekly", "all", "12.5"),
             row("five_hour", "group:codex-mini", "3"),
         ]
+    );
+}
+
+#[test]
+fn a_newer_file_does_not_hide_an_allowance_only_an_older_one_names() {
+    let mini = json!({"limit_id": "codex_mini",
+        "primary": {"used_percent": 3, "window_minutes": 300, "resets_at": NOW as i64 + 60}});
+    let h = codex_home(
+        "codex-older",
+        &[
+            ("2027/01/14/a.jsonl", event("2027-01-14T08:00:00Z", mini)),
+            (
+                "2027/01/15/b.jsonl",
+                event("2027-01-15T07:59:00Z", limits(50.0)),
+            ),
+        ],
+    );
+    // last written before the newer file's event
+    let old = h.path().join(".codex/sessions/2027/01/14/a.jsonl");
+    let written = std::time::UNIX_EPOCH + Duration::from_secs(NOW as u64 - 86_000);
+    let file = fs::File::options().write(true).open(old).unwrap();
+    file.set_modified(written).unwrap();
+    let got = collect_codex(&h, NOW);
+    let scopes: Vec<_> = got.windows.iter().map(|w| w.scope.as_str()).collect();
+    assert_eq!(scopes, ["all", "all", "group:codex-mini"]);
+    let mini = &got.windows[2];
+    assert_eq!(
+        mini.observed_at,
+        Timestamp::parse("2027-01-14T08:00:00Z").unwrap()
     );
 }
 

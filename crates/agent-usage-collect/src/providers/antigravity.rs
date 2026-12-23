@@ -129,6 +129,7 @@ impl AntigravitySource {
         }
         Collected {
             seat_key: seat_key(&self.home),
+            identity_changed: false,
             windows,
             credits: Vec::new(),
             check: CheckV2::new(SOURCE, CheckOutcome::Ok, now),

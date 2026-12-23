@@ -419,10 +419,16 @@ flowchart LR
 - **A commit** reads this owner's record, merges, writes a temporary file, checks the identity once
   more and renames. Several processes of one owner take turns on a short lock of their own, apart
   from the refresh lock, so publishing what a chat just measured never waits for a vendor.
-- **What is merged:** the newest entry per meter and source. A meter the new attempt did not mention
-  keeps its own time until its period is over. A failed attempt replaces nothing but the check.
-- **An attempt that cannot be attributed** leaves `unavailable` at the stage `identity` and no
-  measurement. Without that note every waiter would ask again in turn.
+- **What is merged:** the newest entry per meter (told apart as the selection does: id, scope,
+  cadence, unit, currency) and source. A meter the new attempt did not mention keeps its own time
+  until its period is over. A failed attempt replaces nothing but the check.
+- **An attempt that cannot be attributed** is filed nowhere, not even as a failed check: a note in
+  the seat's file would be a statement about a seat nobody proved. If the account changed, or the
+  answer is another's (`Collected::identity_changed`), the numbers are dropped, and the caller gets
+  what was known before with `degraded: "identity_changed"`. If nobody can say whose they are, the
+  caller alone sees them, with a null `seatKey`. The price is that each program waiting for the
+  same seat then asks for itself, one after the other.
+- **A program told to stop** files nothing either, also when the signal comes during the commit.
 - **`paths`** asks the system for the home (`getpwuid_r`) and the temporary folder (`confstr` on
   macOS; `$XDG_RUNTIME_DIR` if it is private, else a protected folder in `/tmp`, on Linux), never
   `$HOME` or `$TMPDIR`: a worker with a throwaway home meets the same locks as the apps.
@@ -504,7 +510,7 @@ tested without a C compiler) or the model.
 A thin command over `reader_v2` and `wire_v2`, for callers that are no app. `unsafe` is forbidden in
 it, and it is built without `http`: it has no token and makes no request of its own.
 
-- **Cached only unless told to wait.** `read` without a mode starts nothing.
+- **Cached only unless told to wait.** `read` without a mode starts nothing and makes no folder.
 - **One deadline.** `--timeout` covers every seat, the wait for another program and the asks
   together. Stopping a program that ignores its input takes up to two graces (3 s) more.
 - **No answer is an answer.** The exit code is about the command. What a source said is in `checks`.

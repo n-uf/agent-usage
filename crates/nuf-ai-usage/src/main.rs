@@ -11,7 +11,9 @@
 mod args;
 
 use agent_usage_collect::clock::{Clock, SystemClock};
-use agent_usage_collect::paths::{real_home_dir, standalone_exchange_root};
+use agent_usage_collect::paths::{
+    existing_standalone_exchange_root, real_home_dir, standalone_exchange_root,
+};
 use agent_usage_collect::providers::{self, Discovered};
 use agent_usage_collect::reader_v2::{self, RefreshPolicy, Roots};
 use agent_usage_collect::{locate, stop_with_signals, stopped_by, wire_v2};
@@ -144,9 +146,7 @@ fn subjects(r: &Read, home: &Path) -> Result<Vec<Subject>, String> {
         if !wanted(&r.vendor, d.provider.vendor) || !wanted(&r.product, d.provider.product) {
             continue;
         }
-        // two folders on one seat are one allowance
-        let known = |s: &Subject| s.seat_key.is_some() && s.seat_key == d.seat_key;
-        if out.iter().any(known) {
+        if is_known(&out, &d) {
             continue;
         }
         // a tool that is not there is asked all the same: the result then says it could not start
@@ -175,6 +175,15 @@ fn subjects(r: &Read, home: &Path) -> Result<Vec<Subject>, String> {
         });
     }
     Ok(out)
+}
+
+/// Two folders of one product on one seat are one allowance. Two products on one seat are two, and
+/// folders whose seat is not known are not known to be the same.
+fn is_known(subjects: &[Subject], found: &Discovered) -> bool {
+    found.seat_key.is_some()
+        && subjects
+            .iter()
+            .any(|s| (s.product, &s.seat_key) == (found.provider.product, &found.seat_key))
 }
 
 /// The folder the caller named, signed in or not: a folder without a sign-in is reported as one.
@@ -208,16 +217,32 @@ fn now() -> Result<Timestamp, String> {
     Timestamp::from_epoch(SystemClock.now()).ok_or_else(|| "the clock is not set".to_string())
 }
 
+/// Where this caller's readings are: the folder it named, else the command's own. Only a `read`
+/// that may ask a source has something to keep and makes the folder (`make`). Any other looks into
+/// the one that is there (`find`), and without one there are no readings of its own.
+fn owner_root(
+    r: &Read,
+    find: impl FnOnce() -> Option<PathBuf>,
+    make: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
+    match &r.owner_root {
+        Some(p) => Ok(Some(p.clone())),
+        None if r.wait => make()
+            .map(Some)
+            .map_err(|e| format!("there is no private folder for the readings: {e}")),
+        None => Ok(find()),
+    }
+}
+
 fn read(r: &Read) -> Result<Value, String> {
     let deadline = Instant::now() + r.timeout;
     let home = home(r.home.clone())?;
-    let owner = match &r.owner_root {
-        Some(p) => p.clone(),
-        None => standalone_exchange_root()
-            .map_err(|e| format!("there is no private folder for the readings: {e}"))?,
-    };
     let roots = Roots {
-        owner: Some(owner),
+        owner: owner_root(
+            r,
+            existing_standalone_exchange_root,
+            standalone_exchange_root,
+        )?,
         peers: r.peer_roots.clone(),
     };
     let mut results = Vec::new();
@@ -282,4 +307,66 @@ fn refresh(s: &Subject, r: &Read, roots: &Roots, deadline: Instant) -> Result<Va
     wire_v2::source_request(&s.request, r.timeout, Some(deadline))
         .and_then(|source| wire_v2::run_refresh(source, roots, &policy, &SystemClock))
         .map_err(|e| e.message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_usage_collect::providers::Provider;
+
+    fn options(line: &str) -> Read {
+        let args: Vec<String> = line.split(' ').map(str::to_string).collect();
+        match args::parse(&args) {
+            Ok(Command::Read(r)) => *r,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn only_a_read_that_may_ask_makes_the_commands_own_folder() {
+        let made = || -> std::io::Result<PathBuf> { Ok("/made".into()) };
+        let never = || -> std::io::Result<PathBuf> { panic!("a folder was made") };
+        for line in ["read --json", "read --json --cached-only"] {
+            let r = options(line);
+            assert_eq!(owner_root(&r, || None, never), Ok(None), "{line}");
+            let there = || Some(PathBuf::from("/there"));
+            assert_eq!(owner_root(&r, there, never), Ok(there()), "{line}");
+        }
+        let wait = options("read --json --wait");
+        assert_eq!(owner_root(&wait, || None, made), Ok(Some("/made".into())));
+        for line in [
+            "read --json --owner-root /own",
+            "read --json --wait --owner-root /own",
+        ] {
+            let got = owner_root(&options(line), || panic!("it was looked for"), never);
+            assert_eq!(got, Ok(Some("/own".into())), "{line}");
+        }
+    }
+
+    #[test]
+    fn one_seat_is_one_result_per_product() {
+        let seat = SeatKey::parse("anthropic/s-9de432187002a1d3").ok();
+        let found = |product, seat_key: &Option<SeatKey>| Discovered {
+            provider: Provider {
+                vendor: "anthropic",
+                product,
+                source: "claude_code",
+                passive: false,
+                verified_identity: true,
+            },
+            folder: "/folder".into(),
+            seat_key: seat_key.clone(),
+        };
+        let have = |seat_key: &Option<SeatKey>| {
+            [Subject {
+                product: "claude",
+                source: "claude_code",
+                seat_key: seat_key.clone(),
+                request: Value::Null,
+            }]
+        };
+        assert!(is_known(&have(&seat), &found("claude", &seat)));
+        assert!(!is_known(&have(&seat), &found("other", &seat)));
+        assert!(!is_known(&have(&None), &found("claude", &None)));
+    }
 }

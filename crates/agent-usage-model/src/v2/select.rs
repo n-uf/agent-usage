@@ -327,18 +327,19 @@ fn source_rank(source: &str) -> (usize, &str) {
 
 // -- meters --------------------------------------------------------------------------------------
 
-/// Newest first; then the better source, more use, a refusal, and the text: a total order, so
-/// that the records' order cannot matter.
+/// Newest first; then the better source, more use, less left, a refusal, and the text: a total
+/// order, so that the records' order cannot matter.
+///
+/// Each step compares one key of `a` with the same key of `b`, a quantity that is not known after
+/// every one that is. (`Quantities::compare_use` is for a pair and no step here: it uses `used`
+/// for one pair and `remaining` for the next, and three entries can then go round in a circle.)
 fn window_order(a: &WindowV2, b: &WindowV2) -> Ordering {
-    let use_order = || {
-        b.quantities
-            .compare_use(&a.quantities)
-            .unwrap_or(Ordering::Equal)
-    };
+    let left = |w: &WindowV2| (w.quantities.remaining.is_none(), w.quantities.remaining);
     b.observed_at
         .cmp(&a.observed_at)
         .then_with(|| source_rank(&a.source).cmp(&source_rank(&b.source)))
-        .then_with(use_order)
+        .then_with(|| b.quantities.use_of().cmp(&a.quantities.use_of()))
+        .then_with(|| left(a).cmp(&left(b)))
         .then_with(|| b.refusal.is_some().cmp(&a.refusal.is_some()))
         .then_with(|| a.to_value().to_string().cmp(&b.to_value().to_string()))
 }
@@ -524,6 +525,16 @@ fn prefer<'a>(dated: &'a WindowV2, capture: &'a WindowV2, product: &str) -> (&'a
 
 // -- balances ------------------------------------------------------------------------------------
 
+/// Newest first; then the dated one, the better source and the text: a total order, key by key as
+/// [`window_order`]'s.
+fn credit_order(a: &CreditV2, b: &CreditV2) -> Ordering {
+    b.observed_at
+        .cmp(&a.observed_at)
+        .then_with(|| a.time_basis.cmp(&b.time_basis))
+        .then_with(|| source_rank(&a.source).cmp(&source_rank(&b.source)))
+        .then_with(|| a.to_value().to_string().cmp(&b.to_value().to_string()))
+}
+
 /// The newest observation of each balance. A top-up lowers what is used, so less use than
 /// before is no contradiction here.
 fn select_credits(inputs: &[PeekInput], as_of: Timestamp, max_age: u64) -> Vec<CreditView> {
@@ -541,17 +552,10 @@ fn select_credits(inputs: &[PeekInput], as_of: Timestamp, max_age: u64) -> Vec<C
             balances.entry(key).or_default().push(c);
         }
     }
-    let order = |a: &&CreditV2, b: &&CreditV2| {
-        b.observed_at
-            .cmp(&a.observed_at)
-            .then_with(|| a.time_basis.cmp(&b.time_basis))
-            .then_with(|| source_rank(&a.source).cmp(&source_rank(&b.source)))
-            .then_with(|| a.to_value().to_string().cmp(&b.to_value().to_string()))
-    };
     balances
         .into_values()
         .filter_map(|mut candidates| {
-            candidates.sort_by(order);
+            candidates.sort_by(|a, b| credit_order(a, b));
             let chosen = *candidates.first()?;
             let disputed = candidates.iter().any(|c| {
                 c.observed_at == chosen.observed_at

@@ -6,7 +6,7 @@
 use crate::clock::{Clock, ElapsedClock};
 use crate::paths::real_home_dir;
 use crate::providers;
-use crate::reader_v2::{self, Collected, ObserveError, RefreshPolicy, Roots};
+use crate::reader_v2::{self, Collected, Degraded, ObserveError, RefreshPolicy, Roots};
 use crate::store_v2::StoreError;
 use crate::wire::{flag, number, object, required_number, required_text, seconds, text, WireError};
 use agent_usage_model::v2::seat::is_slug;
@@ -405,6 +405,9 @@ pub fn run_refresh(
         let result = reader_v2::unverified(&got, &key, source.product, as_of, policy.max_age_secs);
         let mut v = result.to_value();
         v["published"] = json!(false);
+        if got.identity_changed {
+            v["degraded"] = json!(Degraded::IdentityChanged.as_str());
+        }
         return Ok(v);
     };
     let owner = required(roots.owner.as_deref(), "ownerRoot")?;

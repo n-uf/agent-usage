@@ -156,9 +156,11 @@ impl ClaudeOauthAccount {
         )?)
     }
 
+    /// Compared as the bracket compares the process's own word with a record.
     fn same_labels(&self, other: &ClaudeOauthAccount) -> bool {
         same_address(self.email.as_deref(), other.email.as_deref())
-            && self.organization_name == other.organization_name
+            && self.organization_name.as_deref().map(str::trim)
+                == other.organization_name.as_deref().map(str::trim)
     }
 }
 
