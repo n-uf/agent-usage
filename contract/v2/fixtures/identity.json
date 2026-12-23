@@ -1,0 +1,980 @@
+{
+  "format": 1,
+  "describes": "Seat keys. seat: SHA-256 of seat:v1, vendor, account and organization, each separated by one NUL, first 8 bytes in lowercase hexadecimal. All ids and names are invented.",
+  "vectors": [
+    {
+      "input": {
+        "vendor": "anthropic",
+        "accountId": "acct-example",
+        "organizationId": "org-personal"
+      },
+      "preimage": "seat:v1\u0000anthropic\u0000acct-example\u0000org-personal",
+      "sha256": "9de432187002a1d3bcb236d7ab56b51d21de1fe9ec4f8971ea4a8a75b79b8538",
+      "seatKey": "anthropic/s-9de432187002a1d3"
+    }
+  ],
+  "pairs": [
+    {
+      "name": "1",
+      "rule": "A UUID is one id whatever its case.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": "550E8400-E29B-41D4-A716-446655440000",
+        "organizationId": "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+      },
+      "b": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+      },
+      "keyA": "anthropic/s-f39246ca14151f6d",
+      "keyB": "anthropic/s-f39246ca14151f6d",
+      "same": true
+    },
+    {
+      "name": "2",
+      "rule": "Any other id keeps its case.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "user_AbCdEf123456",
+        "organizationId": "org_XyZ987654"
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "user_abcdef123456",
+        "organizationId": "org_xyz987654"
+      },
+      "keyA": "openai/s-8c26cb906c1d4423",
+      "keyB": "openai/s-9ccad8a8776f41a7",
+      "same": false
+    },
+    {
+      "name": "3",
+      "rule": "Two organizations on one login are two seats.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": "11111111-1111-4111-8111-111111111111"
+      },
+      "b": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": "22222222-2222-4222-8222-222222222222"
+      },
+      "keyA": "anthropic/s-07bcd767281cf386",
+      "keyB": "anthropic/s-dbf7f89de99320e0",
+      "same": false
+    },
+    {
+      "name": "4",
+      "rule": "No organization is the empty string, not a word for none.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": "acct-alpha",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "anthropic",
+        "accountId": "acct-alpha",
+        "organizationId": "none"
+      },
+      "keyA": "anthropic/s-23ed96120d0d1997",
+      "keyB": "anthropic/s-96325c5a8b5e6d6d",
+      "same": false
+    },
+    {
+      "name": "5",
+      "rule": "The separator keeps a boundary from moving.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "user_a/b",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "user_a",
+        "organizationId": "b"
+      },
+      "keyA": "openai/s-21231a835da3984f",
+      "keyB": "openai/s-9a2735b32f2970aa",
+      "same": false
+    },
+    {
+      "name": "6a",
+      "rule": "The vendor is part of the key.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "google",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": null
+      },
+      "keyA": "anthropic/s-2d015035eca09c5f",
+      "keyB": "google/s-3b5f5bac37a707fc",
+      "same": false
+    },
+    {
+      "name": "6b",
+      "rule": "A folder or a label is no part of it: members beside the ids change nothing.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": null,
+        "folder": "/home/ann/.claude-a",
+        "label": "Work"
+      },
+      "b": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": null,
+        "folder": "/home/ann/.claude-b",
+        "label": "Home"
+      },
+      "keyA": "anthropic/s-2d015035eca09c5f",
+      "keyB": "anthropic/s-2d015035eca09c5f",
+      "same": true
+    },
+    {
+      "name": "trim",
+      "rule": "ASCII white space round an id is not part of it.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": " \tacct-example\r\n",
+        "organizationId": "\u000b\forg-personal "
+      },
+      "b": {
+        "vendor": "anthropic",
+        "accountId": "acct-example",
+        "organizationId": "org-personal"
+      },
+      "keyA": "anthropic/s-9de432187002a1d3",
+      "keyB": "anthropic/s-9de432187002a1d3",
+      "same": true
+    },
+    {
+      "name": "trim-uuid",
+      "rule": "White space goes before the UUID is recognized.",
+      "a": {
+        "vendor": "anthropic",
+        "accountId": " 550E8400-E29B-41D4-A716-446655440000 ",
+        "organizationId": "\n6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+      },
+      "b": {
+        "vendor": "anthropic",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+      },
+      "keyA": "anthropic/s-f39246ca14151f6d",
+      "keyB": "anthropic/s-f39246ca14151f6d",
+      "same": true
+    },
+    {
+      "name": "no-break-space",
+      "rule": "Other white space is part of the id.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "user_a ",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "user_a",
+        "organizationId": null
+      },
+      "keyA": "openai/s-ad8cdeeca0ca4580",
+      "keyB": "openai/s-7de716cb5d1e1133",
+      "same": false
+    },
+    {
+      "name": "inner-space",
+      "rule": "So is white space inside it.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "user a",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "usera",
+        "organizationId": null
+      },
+      "keyA": "openai/s-409a17a7a935e428",
+      "keyB": "openai/s-8d6064060a2919b2",
+      "same": false
+    },
+    {
+      "name": "not-a-uuid",
+      "rule": "32 hexadecimal digits without the hyphens are no UUID here.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "550E8400E29B41D4A716446655440000",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "550e8400e29b41d4a716446655440000",
+        "organizationId": null
+      },
+      "keyA": "openai/s-86755fb47a6f318a",
+      "keyB": "openai/s-88d913d2bf4972b4",
+      "same": false
+    },
+    {
+      "name": "braced-uuid",
+      "rule": "Nor is a UUID in braces.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "{550E8400-E29B-41D4-A716-446655440000}",
+        "organizationId": null
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "550e8400-e29b-41d4-a716-446655440000",
+        "organizationId": null
+      },
+      "keyA": "openai/s-19ecec8cc96e0dcc",
+      "keyB": "openai/s-6445f265441f5cb3",
+      "same": false
+    },
+    {
+      "name": "empty-organization",
+      "rule": "An empty organization is an absent one.",
+      "a": {
+        "vendor": "openai",
+        "accountId": "user_a",
+        "organizationId": ""
+      },
+      "b": {
+        "vendor": "openai",
+        "accountId": "user_a",
+        "organizationId": null
+      },
+      "keyA": "openai/s-7de716cb5d1e1133",
+      "keyB": "openai/s-7de716cb5d1e1133",
+      "same": true
+    }
+  ],
+  "refused": [
+    {
+      "name": "A NUL in the account",
+      "input": {
+        "vendor": "openai",
+        "accountId": "user_a\u0000b",
+        "organizationId": null
+      },
+      "error": "invalid_id"
+    },
+    {
+      "name": "A NUL in the organization",
+      "input": {
+        "vendor": "openai",
+        "accountId": "user_a",
+        "organizationId": "org\u0000"
+      },
+      "error": "invalid_id"
+    },
+    {
+      "name": "Another control character",
+      "input": {
+        "vendor": "openai",
+        "accountId": "user_a\u001bb",
+        "organizationId": null
+      },
+      "error": "invalid_id"
+    },
+    {
+      "name": "A line break inside",
+      "input": {
+        "vendor": "openai",
+        "accountId": "user_a\nb",
+        "organizationId": null
+      },
+      "error": "invalid_id"
+    },
+    {
+      "name": "No account",
+      "input": {
+        "vendor": "openai",
+        "accountId": "",
+        "organizationId": null
+      },
+      "error": "missing_account_id"
+    },
+    {
+      "name": "White space for an account",
+      "input": {
+        "vendor": "openai",
+        "accountId": " \t ",
+        "organizationId": null
+      },
+      "error": "missing_account_id"
+    },
+    {
+      "name": "An id longer than any vendor's",
+      "input": {
+        "vendor": "openai",
+        "accountId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "organizationId": null
+      },
+      "error": "invalid_id"
+    },
+    {
+      "name": "A vendor in capitals",
+      "input": {
+        "vendor": "OpenAI",
+        "accountId": "user_a",
+        "organizationId": null
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "name": "A vendor that is a path",
+      "input": {
+        "vendor": "../openai",
+        "accountId": "user_a",
+        "organizationId": null
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "name": "No vendor",
+      "input": {
+        "vendor": "",
+        "accountId": "user_a",
+        "organizationId": null
+      },
+      "error": "invalid_slug"
+    }
+  ],
+  "publishing": [
+    {
+      "name": "This vendor's seats always have an organization",
+      "input": {
+        "vendor": "anthropic",
+        "accountId": "acct-example",
+        "organizationId": null
+      },
+      "error": "missing_organization_id"
+    },
+    {
+      "name": "White space is no organization",
+      "input": {
+        "vendor": "anthropic",
+        "accountId": "acct-example",
+        "organizationId": " "
+      },
+      "error": "missing_organization_id"
+    },
+    {
+      "name": "This vendor has accounts outside organizations",
+      "input": {
+        "vendor": "openai",
+        "accountId": "user_a",
+        "organizationId": null
+      },
+      "seatKey": "openai/s-7de716cb5d1e1133"
+    },
+    {
+      "name": "Both ids",
+      "input": {
+        "vendor": "anthropic",
+        "accountId": "acct-example",
+        "organizationId": "org-personal"
+      },
+      "seatKey": "anthropic/s-9de432187002a1d3"
+    }
+  ],
+  "local": [
+    {
+      "input": {
+        "machineId": "machine-example",
+        "vendor": "google",
+        "product": "antigravity",
+        "profile": "default"
+      },
+      "seatKey": "google/local-edfe66d90b5c9017"
+    },
+    {
+      "input": {
+        "machineId": "machine-example",
+        "vendor": "google",
+        "product": "antigravity",
+        "profile": "work"
+      },
+      "seatKey": "google/local-5e5747450aa7db43"
+    },
+    {
+      "input": {
+        "machineId": "machine-other",
+        "vendor": "google",
+        "product": "antigravity",
+        "profile": "default"
+      },
+      "seatKey": "google/local-597d108b6322a49c"
+    },
+    {
+      "input": {
+        "machineId": "machine-example",
+        "vendor": "openai",
+        "product": "codex",
+        "profile": "default"
+      },
+      "seatKey": "openai/local-db307b400c4cdc9c"
+    },
+    {
+      "input": {
+        "machineId": "machine-example",
+        "vendor": "google",
+        "product": "antigravity",
+        "profile": "My Work"
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "input": {
+        "machineId": " ",
+        "vendor": "google",
+        "product": "antigravity",
+        "profile": "default"
+      },
+      "error": "invalid_id"
+    }
+  ],
+  "named": [
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "studio-1"
+      },
+      "seatKey": "google/named-studio-1"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "0"
+      },
+      "seatKey": "google/named-0"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "seatKey": "google/named-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "-studio"
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "Studio"
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": "ann@example.com"
+      },
+      "error": "invalid_slug"
+    },
+    {
+      "input": {
+        "vendor": "google",
+        "slug": ""
+      },
+      "error": "invalid_slug"
+    }
+  ],
+  "keys": {
+    "valid": [
+      "anthropic/s-9de432187002a1d3",
+      "google/local-0123456789abcdef",
+      "google/named-studio-1"
+    ],
+    "invalid": [
+      "",
+      "anthropic",
+      "anthropic/",
+      "anthropic/s-9DE432187002A1D3",
+      "anthropic/s-9de432187002a1d",
+      "anthropic/s-9de432187002a1d3/x",
+      "anthropic/../s-9de432187002a1d3",
+      "Anthropic/s-9de432187002a1d3",
+      "anthropic/x-9de432187002a1d3",
+      "google/named-"
+    ]
+  },
+  "bracket": [
+    {
+      "name": "All three agree",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "seatKey": "anthropic/s-07bcd767281cf386"
+    },
+    {
+      "name": "The address differs in case only",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "Ann@Example.com",
+        "organization": " Sample Org "
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "seatKey": "anthropic/s-07bcd767281cf386"
+    },
+    {
+      "name": "The organization changed during the read",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "22222222-2222-4222-8222-222222222222",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "switched_during_read"
+    },
+    {
+      "name": "The account changed during the read",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "acct-other",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "switched_during_read"
+    },
+    {
+      "name": "The process runs on another account",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ben@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "process_mismatch"
+    },
+    {
+      "name": "The process runs on another organization of the login",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Team Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "process_mismatch"
+    },
+    {
+      "name": "The process never said whose it is",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": null,
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "process_unidentified"
+    },
+    {
+      "name": "The process named no organization",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "process_unidentified"
+    },
+    {
+      "name": "The record has no organization name to compare",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com"
+        }
+      },
+      "others": [],
+      "error": "process_unidentified"
+    },
+    {
+      "name": "No record before the read",
+      "pre": null,
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "no_record"
+    },
+    {
+      "name": "No record after the read",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": null,
+      "others": [],
+      "error": "no_record"
+    },
+    {
+      "name": "A file without an account",
+      "pre": {
+        "projects": {}
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "no_record"
+    },
+    {
+      "name": "The record names no account id",
+      "pre": {
+        "oauthAccount": {
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "missing_account_id"
+    },
+    {
+      "name": "The record names no organization id",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [],
+      "error": "missing_organization_id"
+    },
+    {
+      "name": "Another folder has the same labels on another organization",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [
+        {
+          "oauthAccount": {
+            "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+            "organizationUuid": "22222222-2222-4222-8222-222222222222",
+            "emailAddress": "ann@example.com",
+            "organizationName": "Sample Org"
+          }
+        }
+      ],
+      "error": "ambiguous_labels"
+    },
+    {
+      "name": "Another folder has the same labels and no ids",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [
+        {
+          "oauthAccount": {
+            "emailAddress": "ann@example.com",
+            "organizationName": "Sample Org"
+          }
+        }
+      ],
+      "error": "ambiguous_labels"
+    },
+    {
+      "name": "Another folder is on the same seat",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [
+        {
+          "oauthAccount": {
+            "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+            "organizationUuid": "11111111-1111-4111-8111-111111111111",
+            "emailAddress": "ann@example.com",
+            "organizationName": "Sample Org"
+          }
+        }
+      ],
+      "seatKey": "anthropic/s-07bcd767281cf386"
+    },
+    {
+      "name": "Another folder has other labels",
+      "pre": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "process": {
+        "email": "ann@example.com",
+        "organization": "Sample Org"
+      },
+      "post": {
+        "oauthAccount": {
+          "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+          "organizationUuid": "11111111-1111-4111-8111-111111111111",
+          "emailAddress": "ann@example.com",
+          "organizationName": "Sample Org"
+        }
+      },
+      "others": [
+        {
+          "oauthAccount": {
+            "accountUuid": "550e8400-e29b-41d4-a716-446655440000",
+            "organizationUuid": "22222222-2222-4222-8222-222222222222",
+            "emailAddress": "ann@example.com",
+            "organizationName": "Team Org"
+          }
+        }
+      ],
+      "seatKey": "anthropic/s-07bcd767281cf386"
+    }
+  ]
+}

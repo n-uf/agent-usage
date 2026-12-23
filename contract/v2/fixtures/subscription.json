@@ -1,0 +1,3709 @@
+{
+  "format": 1,
+  "describes": "Resolving what was purchased and until when. An expected result is complete: a member it does not have must be absent. All data is invented.",
+  "cases": [
+    {
+      "name": "The worked example, costed",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "effectiveFrom": "2026-12-23",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [
+          "payer_unknown",
+          "price_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "The same evidence for coverage",
+      "rule": "Nothing that is missing matters for this.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "effectiveFrom": "2026-12-23",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "The same evidence for reminder",
+      "rule": "Nothing that is missing matters for this.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "effectiveFrom": "2026-12-23",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "reminder"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "The worked example once its term is over",
+      "rule": "The boundary itself is no longer covered.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "effectiveFrom": "2026-12-23",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2027-01-01T08:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "ended",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "And a second before",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "effectiveFrom": "2026-12-23",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2027-01-01T07:59:59Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-03-07 in Los Angeles",
+      "rule": "The day after begins before the clocks go forward.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-03-01",
+            "lastCoveredDay": "2026-03-07",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-01-02T00:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-03-01T12:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-03-08T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-03-08 in Los Angeles",
+      "rule": "The last covered day has 23 hours.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-03-01",
+            "lastCoveredDay": "2026-03-08",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-01-02T00:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-03-01T12:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-03-09T07:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-10-31 in Los Angeles",
+      "rule": "The day after begins before the clocks go back.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-10-01",
+            "lastCoveredDay": "2026-10-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-01-02T00:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-10-01T12:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-11-01T07:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-11-01 in Los Angeles",
+      "rule": "The last covered day has 25 hours.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-10-01",
+            "lastCoveredDay": "2026-11-01",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-01-02T00:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-10-01T12:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-11-02T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-12-31 in UTC",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "UTC",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-10T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T00:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-06-30 in Europe/London",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-06-01",
+            "lastCoveredDay": "2026-06-30",
+            "zone": "Europe/London",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-06-10T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-06-30T23:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-10-25 in Europe/Kyiv",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-10-01",
+            "lastCoveredDay": "2026-10-25",
+            "zone": "Europe/Kyiv",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-10-10T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-10-25T22:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-12-31 in Asia/Tokyo",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "Asia/Tokyo",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-10T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-12-31T15:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Covered through 2026-12-31 in Australia/Sydney",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "Australia/Sydney",
+            "origin": "receipt",
+            "recordedAt": "2026-01-01T00:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-10T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-12-31T13:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An automatic renewal is due on the first day not covered",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "reminder"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "automatic",
+        "renewalOrigin": "provider",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "2027-01-01",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A term that was to renew and whose renewal nobody recorded",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2027-01-05T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "automatic",
+        "renewalOrigin": "provider",
+        "projectedCoverage": "unknown",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "missingFields": [
+          "end_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An immediate cancellation",
+      "rule": "An explicit termination ends the grant before its paid term does.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "cancellation_requested",
+            "value": "2026-12-20",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-20T18:00:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "effective_end",
+            "value": {
+              "endsAt": "2026-12-20T18:00:00Z"
+            },
+            "origin": "provider",
+            "recordedAt": "2026-12-20T18:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "provider",
+        "projectedCoverage": "ended",
+        "coveredUntilExclusive": "2026-12-20T18:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A cancellation at the end of the paid term",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "cancellation_requested",
+            "value": "2026-12-20",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "paid_through",
+            "value": {
+              "lastCoveredDay": "2026-12-31"
+            },
+            "origin": "receipt",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A cancellation whose end nobody stated",
+      "rule": "Neither covered nor ended: no loss of access is invented.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "cancellation_requested",
+            "value": "2026-12-20",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "unknown",
+        "expectedNextRenewal": "none",
+        "missingFields": [
+          "end_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A reactivation after a cancellation",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "cancellation_requested",
+            "value": "2026-12-10",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-10T10:00:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-15T10:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "reminder"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "automatic",
+        "renewalOrigin": "provider",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "2027-01-01",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A later revision corrects the first",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-10T10:00:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-15T10:00:00Z",
+            "revision": 2
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "reminder"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "automatic",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "2027-01-01",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A statement taken back leaves the field unknown",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-10T10:00:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": null,
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-15T10:00:00Z",
+            "revision": 2
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "reminder"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "missingFields": [
+          "renewal_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "The same revision twice is harmless",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "operator",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Two origins disagree on renewal",
+      "rule": "Neither is chosen. Until the recorded end the coverage does not depend on it.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "reminder"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [
+          {
+            "field": "renewal",
+            "candidates": [
+              {
+                "origin": "operator",
+                "value": "will_not_renew",
+                "recordedAt": "2026-12-23T09:02:00Z"
+              },
+              {
+                "origin": "provider",
+                "value": "automatic",
+                "recordedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        ],
+        "actions": []
+      }
+    },
+    {
+      "name": "And once it matters the coverage is for review",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2027-01-05T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "needs_review",
+        "missingFields": [],
+        "needsReview": [
+          {
+            "field": "renewal",
+            "candidates": [
+              {
+                "origin": "operator",
+                "value": "will_not_renew",
+                "recordedAt": "2026-12-23T09:02:00Z"
+              },
+              {
+                "origin": "provider",
+                "value": "automatic",
+                "recordedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        ],
+        "actions": []
+      }
+    },
+    {
+      "name": "Two origins disagree on the end",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "effective_end",
+            "value": {
+              "lastCoveredDay": "2026-12-25"
+            },
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "effective_end",
+            "value": {
+              "lastCoveredDay": "2027-01-31"
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "needs_review",
+        "missingFields": [],
+        "needsReview": [
+          {
+            "field": "effective_end",
+            "candidates": [
+              {
+                "origin": "provider",
+                "value": {
+                  "lastCoveredDay": "2026-12-25"
+                },
+                "recordedAt": "2026-12-23T09:02:00Z"
+              },
+              {
+                "origin": "operator",
+                "value": {
+                  "lastCoveredDay": "2027-01-31"
+                },
+                "recordedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        ],
+        "actions": []
+      }
+    },
+    {
+      "name": "The receipt and the paid-through date disagree",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "paid_through",
+            "value": {
+              "lastCoveredDay": "2027-01-31"
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "needs_review",
+        "missingFields": [],
+        "needsReview": [
+          {
+            "field": "paid_through",
+            "candidates": [
+              {
+                "origin": "receipt",
+                "value": {
+                  "lastCoveredDay": "2026-12-31"
+                },
+                "recordedAt": "2026-12-23T09:00:00Z"
+              },
+              {
+                "origin": "operator",
+                "value": {
+                  "lastCoveredDay": "2027-01-31"
+                },
+                "recordedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        ],
+        "actions": []
+      }
+    },
+    {
+      "name": "One end in two forms is one end",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "paid_through",
+            "value": {
+              "endsOn": "2027-01-01"
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Two statements about one grant disagree",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-25",
+            "zone": "America/Los_Angeles",
+            "origin": "provider",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "needs_review",
+        "missingFields": [],
+        "needsReview": [
+          {
+            "field": "grant_end",
+            "candidates": [
+              {
+                "origin": "provider",
+                "value": {
+                  "lastCoveredDay": "2026-12-25"
+                },
+                "recordedAt": "2026-12-23T09:00:00Z"
+              },
+              {
+                "origin": "receipt",
+                "value": {
+                  "lastCoveredDay": "2026-12-31"
+                },
+                "recordedAt": "2026-12-23T09:00:00Z"
+              }
+            ]
+          }
+        ],
+        "actions": []
+      }
+    },
+    {
+      "name": "An estimate never replaces an actual entitlement",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "effective_end",
+            "value": {
+              "lastCoveredDay": "2026-12-15"
+            },
+            "origin": "estimate",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An estimated end is marked, and ends nothing",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "paid_through",
+            "value": {
+              "lastCoveredDay": "2026-12-15"
+            },
+            "origin": "estimate",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "unknown",
+        "coveredUntilExclusive": "2026-12-16T08:00:00Z",
+        "coverageOrigin": "estimate",
+        "missingFields": [
+          "end_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A price of zero is a price",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "0",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "personal",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "payer": "personal",
+        "payerOrigin": "operator",
+        "price": {
+          "amount": "0",
+          "currency": "USD",
+          "interval": "month",
+          "quantity": 1
+        },
+        "priceOrigin": "operator",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An unknown price is not zero",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "personal",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "payer": "personal",
+        "payerOrigin": "operator",
+        "missingFields": [
+          "price_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Not billed is neither",
+      "rule": "Who pays does not matter then.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "notBilled": true
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "price": {
+          "notBilled": true
+        },
+        "priceOrigin": "operator",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An amount without a currency",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "20.00"
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "organization",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "payer": "organization",
+        "payerOrigin": "provider",
+        "price": {
+          "amount": "20.00",
+          "quantity": 1
+        },
+        "priceOrigin": "operator",
+        "missingFields": [
+          "currency_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A price that changes next year is not this year's",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "20.00",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "receipt",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "25.00",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "receipt",
+            "effectiveFrom": "2027-01-01",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 2
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "personal",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "payer": "personal",
+        "payerOrigin": "operator",
+        "price": {
+          "amount": "20.00",
+          "currency": "USD",
+          "interval": "month",
+          "quantity": 1
+        },
+        "priceOrigin": "receipt",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Disputed prices are for review and no gap",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "20.00",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "receipt",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "25.00",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "personal",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "payer": "personal",
+        "payerOrigin": "operator",
+        "missingFields": [],
+        "needsReview": [
+          {
+            "field": "price",
+            "candidates": [
+              {
+                "origin": "receipt",
+                "value": {
+                  "amount": "20.00",
+                  "currency": "USD",
+                  "interval": "month",
+                  "quantity": 1
+                },
+                "recordedAt": "2026-12-23T09:02:00Z"
+              },
+              {
+                "origin": "operator",
+                "value": {
+                  "amount": "25.00",
+                  "currency": "USD",
+                  "interval": "month",
+                  "quantity": 1
+                },
+                "recordedAt": "2026-12-23T09:02:00Z"
+              }
+            ]
+          }
+        ],
+        "actions": []
+      }
+    },
+    {
+      "name": "An explicit price replaces an old setting",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "17.00",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "legacy",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": "20.00",
+              "currency": "USD",
+              "interval": "month",
+              "quantity": 1
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "personal",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "payer": "personal",
+        "payerOrigin": "operator",
+        "price": {
+          "amount": "20.00",
+          "currency": "USD",
+          "interval": "month",
+          "quantity": 1
+        },
+        "priceOrigin": "operator",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A failed payment in its grace period",
+      "rule": "Access goes on past the paid term.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-11-01",
+            "lastCoveredDay": "2026-12-20",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "access",
+            "value": "grace",
+            "origin": "provider",
+            "effectiveFrom": "2026-12-21",
+            "effectiveUntil": "2026-12-28",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2026-12-28T08:00:00Z",
+        "access": "grace",
+        "accessOrigin": "provider",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "The grace period is over",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-11-01",
+            "lastCoveredDay": "2026-12-20",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "access",
+            "value": "grace",
+            "origin": "provider",
+            "effectiveFrom": "2026-12-21",
+            "effectiveUntil": "2026-12-28",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-29T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "ended",
+        "coveredUntilExclusive": "2026-12-21T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Access on hold",
+      "rule": "Not usable and not over either.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "access",
+            "value": "suspended",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "unknown",
+        "access": "suspended",
+        "accessOrigin": "provider",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Access revoked",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "access",
+            "value": "revoked",
+            "origin": "provider",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "ended",
+        "access": "revoked",
+        "accessOrigin": "provider",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A gift runs out",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-01-15",
+            "lastCoveredDay": "2027-01-14",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "fixed_term",
+            "origin": "receipt",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "payer",
+            "value": "sponsor",
+            "origin": "receipt",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "notBilled": true
+            },
+            "origin": "receipt",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "cost_projection"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "fixed_term",
+        "renewalOrigin": "receipt",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-15T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "payer": "sponsor",
+        "payerOrigin": "receipt",
+        "price": {
+          "notBilled": true
+        },
+        "priceOrigin": "receipt",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A day without a zone has no instant",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredThrough": {
+          "lastCoveredDay": "2026-12-31"
+        },
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "On the day in between nobody can say",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2027-01-01T06:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "unknown",
+        "coveredThrough": {
+          "lastCoveredDay": "2026-12-31"
+        },
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A zone nobody knows is no zone",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "Mars/Olympus",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredThrough": {
+          "lastCoveredDay": "2026-12-31"
+        },
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A month stays a month",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-01-01",
+            "lastCoveredMonth": "2027-01",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredThrough": {
+          "lastCoveredMonth": "2027-01"
+        },
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Within the last month the end is open",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-01-01",
+            "lastCoveredMonth": "2026-12",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "unknown",
+        "coveredThrough": {
+          "lastCoveredMonth": "2026-12"
+        },
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Two grants cover one seat",
+      "rule": "Until the later of them ends.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-second",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-15",
+            "lastCoveredDay": "2027-01-14",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-15T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "One of them has ended",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-second",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-15",
+            "lastCoveredDay": "2027-01-14",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2027-01-05T00:00:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-15T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A grant that begins as another ends carries on",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-third",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2027-01-01",
+            "lastCoveredDay": "2027-01-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-02-01T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "One that begins a day later does not",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-later",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2027-01-02",
+            "lastCoveredDay": "2027-01-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A grant that has not begun covers nothing yet",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-20",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-later",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2027-01-02",
+            "lastCoveredDay": "2027-01-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "ended",
+        "coveredUntilExclusive": "2026-12-21T08:00:00Z",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "One purchase, two seats",
+      "rule": "One member losing a seat does not end the agreement.",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-a",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-20",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-b",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-632dcbac7b520003",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "subjects": [
+          {
+            "seatKey": "anthropic/s-632dcbac7b520003",
+            "product": "claude",
+            "projectedCoverage": "covered",
+            "coveredUntilExclusive": "2027-01-01T08:00:00Z"
+          },
+          {
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "projectedCoverage": "ended",
+            "coveredUntilExclusive": "2026-12-21T08:00:00Z"
+          }
+        ],
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An end of one grant only",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-a",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          },
+          {
+            "id": "grant-b",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-632dcbac7b520003",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "effective_end",
+            "value": {
+              "lastCoveredDay": "2026-12-20"
+            },
+            "origin": "provider",
+            "grantId": "grant-a",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "subjects": [
+          {
+            "seatKey": "anthropic/s-632dcbac7b520003",
+            "product": "claude",
+            "projectedCoverage": "covered",
+            "coveredUntilExclusive": "2027-01-01T08:00:00Z"
+          },
+          {
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "projectedCoverage": "ended",
+            "coveredUntilExclusive": "2026-12-21T08:00:00Z"
+          }
+        ],
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "No evidence at all",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "expected": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "unknown",
+        "missingFields": [
+          "end_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Evidence about another purchase",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [
+          {
+            "subscriptionId": "purchase-other",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "unrelated_purchase"
+    },
+    {
+      "name": "A grant of another purchase",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-other",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "unrelated_purchase"
+    },
+    {
+      "name": "A term that ends before it begins",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-31",
+            "lastCoveredDay": "2026-12-01",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "invalid_interval"
+    },
+    {
+      "name": "A statement that ends before it begins",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "access",
+            "value": "grace",
+            "origin": "operator",
+            "effectiveFrom": "2026-12-28",
+            "effectiveUntil": "2026-12-21",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "invalid_interval"
+    },
+    {
+      "name": "A revision that goes backwards",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-10T10:00:00Z",
+            "revision": 2
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-15T10:00:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "backwards_revision"
+    },
+    {
+      "name": "One revision with two contents",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "automatic",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          },
+          {
+            "subscriptionId": "purchase-example",
+            "field": "renewal",
+            "value": "will_not_renew",
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "conflicting_revision"
+    },
+    {
+      "name": "A price that is a number",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [
+          {
+            "subscriptionId": "purchase-example",
+            "field": "price",
+            "value": {
+              "amount": 20
+            },
+            "origin": "operator",
+            "zone": "America/Los_Angeles",
+            "recordedAt": "2026-12-23T09:02:00Z",
+            "revision": 1
+          }
+        ],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "bad_member"
+    },
+    {
+      "name": "An end in two forms",
+      "input": {
+        "registerVersion": 1,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [
+          {
+            "id": "grant-example",
+            "subscriptionId": "purchase-example",
+            "seatKey": "anthropic/s-9de432187002a1d3",
+            "product": "claude",
+            "startsOn": "2026-12-01",
+            "lastCoveredDay": "2026-12-31",
+            "endsOn": "2027-01-01",
+            "zone": "America/Los_Angeles",
+            "origin": "receipt",
+            "recordedAt": "2026-12-23T09:00:00Z"
+          }
+        ],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "bad_member"
+    },
+    {
+      "name": "A register of another version",
+      "input": {
+        "registerVersion": 2,
+        "subscription": {
+          "id": "purchase-example",
+          "vendor": "anthropic",
+          "product": "claude",
+          "channel": "web"
+        },
+        "grants": [],
+        "facts": [],
+        "asOf": "2026-12-23T09:03:00Z",
+        "purpose": "coverage"
+      },
+      "error": "unsupported_version"
+    }
+  ],
+  "combined": [
+    {
+      "name": "One purchase ended and another covers",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "inputs": [
+        {
+          "registerVersion": 1,
+          "subscription": {
+            "id": "purchase-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "channel": "web"
+          },
+          "grants": [
+            {
+              "id": "grant-example",
+              "subscriptionId": "purchase-example",
+              "seatKey": "anthropic/s-9de432187002a1d3",
+              "product": "claude",
+              "startsOn": "2026-12-01",
+              "lastCoveredDay": "2026-12-20",
+              "zone": "America/Los_Angeles",
+              "origin": "receipt",
+              "recordedAt": "2026-12-23T09:00:00Z"
+            }
+          ],
+          "facts": [
+            {
+              "subscriptionId": "purchase-example",
+              "field": "renewal",
+              "value": "will_not_renew",
+              "origin": "operator",
+              "zone": "America/Los_Angeles",
+              "recordedAt": "2026-12-23T09:02:00Z",
+              "revision": 1
+            }
+          ],
+          "asOf": "2026-12-23T09:03:00Z",
+          "purpose": "coverage"
+        },
+        {
+          "registerVersion": 1,
+          "subscription": {
+            "id": "purchase-second",
+            "vendor": "anthropic",
+            "product": "claude",
+            "channel": "app-store"
+          },
+          "grants": [
+            {
+              "id": "grant-second",
+              "subscriptionId": "purchase-second",
+              "seatKey": "anthropic/s-9de432187002a1d3",
+              "product": "claude",
+              "startsOn": "2026-12-01",
+              "lastCoveredDay": "2027-01-14",
+              "zone": "America/Los_Angeles",
+              "origin": "receipt",
+              "recordedAt": "2026-12-23T09:00:00Z"
+            }
+          ],
+          "facts": [],
+          "asOf": "2026-12-23T09:03:00Z",
+          "purpose": "coverage"
+        }
+      ],
+      "expected": {
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-15T08:00:00Z"
+      }
+    },
+    {
+      "name": "Both ended",
+      "seatKey": "anthropic/s-9de432187002a1d3",
+      "product": "claude",
+      "inputs": [
+        {
+          "registerVersion": 1,
+          "subscription": {
+            "id": "purchase-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "channel": "web"
+          },
+          "grants": [
+            {
+              "id": "grant-example",
+              "subscriptionId": "purchase-example",
+              "seatKey": "anthropic/s-9de432187002a1d3",
+              "product": "claude",
+              "startsOn": "2026-12-01",
+              "lastCoveredDay": "2026-12-20",
+              "zone": "America/Los_Angeles",
+              "origin": "receipt",
+              "recordedAt": "2026-12-23T09:00:00Z"
+            }
+          ],
+          "facts": [
+            {
+              "subscriptionId": "purchase-example",
+              "field": "renewal",
+              "value": "will_not_renew",
+              "origin": "operator",
+              "zone": "America/Los_Angeles",
+              "recordedAt": "2026-12-23T09:02:00Z",
+              "revision": 1
+            }
+          ],
+          "asOf": "2026-12-23T09:03:00Z",
+          "purpose": "coverage"
+        }
+      ],
+      "expected": {
+        "projectedCoverage": "ended",
+        "coveredUntilExclusive": "2026-12-21T08:00:00Z"
+      }
+    },
+    {
+      "name": "A seat nobody granted anything",
+      "seatKey": "anthropic/s-632dcbac7b520003",
+      "product": "claude",
+      "inputs": [
+        {
+          "registerVersion": 1,
+          "subscription": {
+            "id": "purchase-example",
+            "vendor": "anthropic",
+            "product": "claude",
+            "channel": "web"
+          },
+          "grants": [
+            {
+              "id": "grant-example",
+              "subscriptionId": "purchase-example",
+              "seatKey": "anthropic/s-9de432187002a1d3",
+              "product": "claude",
+              "startsOn": "2026-12-01",
+              "lastCoveredDay": "2026-12-20",
+              "zone": "America/Los_Angeles",
+              "origin": "receipt",
+              "recordedAt": "2026-12-23T09:00:00Z"
+            }
+          ],
+          "facts": [
+            {
+              "subscriptionId": "purchase-example",
+              "field": "renewal",
+              "value": "will_not_renew",
+              "origin": "operator",
+              "zone": "America/Los_Angeles",
+              "recordedAt": "2026-12-23T09:02:00Z",
+              "revision": 1
+            }
+          ],
+          "asOf": "2026-12-23T09:03:00Z",
+          "purpose": "coverage"
+        },
+        {
+          "registerVersion": 1,
+          "subscription": {
+            "id": "purchase-second",
+            "vendor": "anthropic",
+            "product": "claude",
+            "channel": "app-store"
+          },
+          "grants": [
+            {
+              "id": "grant-second",
+              "subscriptionId": "purchase-second",
+              "seatKey": "anthropic/s-9de432187002a1d3",
+              "product": "claude",
+              "startsOn": "2026-12-01",
+              "lastCoveredDay": "2027-01-14",
+              "zone": "America/Los_Angeles",
+              "origin": "receipt",
+              "recordedAt": "2026-12-23T09:00:00Z"
+            }
+          ],
+          "facts": [],
+          "asOf": "2026-12-23T09:03:00Z",
+          "purpose": "coverage"
+        }
+      ],
+      "expected": {
+        "projectedCoverage": "unknown"
+      }
+    }
+  ],
+  "legacy": [
+    {
+      "name": "A canceled plan",
+      "rule": "The date is where it ends.",
+      "subscriptionId": "purchase-example",
+      "recordedAt": "2026-12-23T09:00:00Z",
+      "settings": {
+        "price": "20",
+        "currency": "USD",
+        "cancelled": true,
+        "cancelledAt": "2026-12-10",
+        "renewal": "2027-01-01",
+        "excluded": false,
+        "zone": "America/Los_Angeles"
+      },
+      "facts": [
+        {
+          "subscriptionId": "purchase-example",
+          "field": "price",
+          "value": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        },
+        {
+          "subscriptionId": "purchase-example",
+          "field": "renewal",
+          "value": "will_not_renew",
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        },
+        {
+          "subscriptionId": "purchase-example",
+          "field": "cancellation_requested",
+          "value": "2026-12-10",
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        },
+        {
+          "subscriptionId": "purchase-example",
+          "field": "effective_end",
+          "value": {
+            "endsOn": "2027-01-01"
+          },
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        }
+      ],
+      "excluded": false,
+      "purpose": "cost_projection",
+      "asOf": "2026-12-23T09:03:00Z",
+      "resolved": {
+        "subscriptionId": "purchase-example",
+        "renewal": "will_not_renew",
+        "renewalOrigin": "legacy",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-01T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "coverageOrigin": "legacy",
+        "price": {
+          "amount": "20",
+          "currency": "USD",
+          "quantity": 1
+        },
+        "priceOrigin": "legacy",
+        "missingFields": [
+          "payer_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "A plan that was never touched",
+      "rule": "The switch's default is no consent to renew, and an absent price is not zero.",
+      "subscriptionId": "purchase-example",
+      "recordedAt": "2026-12-23T09:00:00Z",
+      "settings": {
+        "cancelled": false,
+        "renewal": "2027-01-01",
+        "renewalEstimated": true,
+        "excluded": true,
+        "zone": "America/Los_Angeles"
+      },
+      "facts": [
+        {
+          "subscriptionId": "purchase-example",
+          "field": "next_renewal",
+          "value": "2027-01-01",
+          "origin": "estimate",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        }
+      ],
+      "excluded": true,
+      "purpose": "cost_projection",
+      "asOf": "2026-12-23T09:03:00Z",
+      "resolved": {
+        "subscriptionId": "purchase-example",
+        "renewal": "unknown",
+        "projectedCoverage": "unknown",
+        "missingFields": [
+          "payer_unknown",
+          "price_unknown"
+        ],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "An explicit zero",
+      "subscriptionId": "purchase-example",
+      "recordedAt": "2026-12-23T09:00:00Z",
+      "settings": {
+        "price": "0",
+        "currency": "USD",
+        "zone": "America/Los_Angeles"
+      },
+      "facts": [
+        {
+          "subscriptionId": "purchase-example",
+          "field": "price",
+          "value": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        }
+      ],
+      "excluded": false
+    },
+    {
+      "name": "A gift that is not billed",
+      "subscriptionId": "purchase-example",
+      "recordedAt": "2026-12-23T09:00:00Z",
+      "settings": {
+        "gift": true,
+        "notBilled": true,
+        "renewal": "2027-01-15",
+        "zone": "America/Los_Angeles"
+      },
+      "facts": [
+        {
+          "subscriptionId": "purchase-example",
+          "field": "price",
+          "value": {
+            "notBilled": true
+          },
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        },
+        {
+          "subscriptionId": "purchase-example",
+          "field": "payer",
+          "value": "sponsor",
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        },
+        {
+          "subscriptionId": "purchase-example",
+          "field": "renewal",
+          "value": "fixed_term",
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        },
+        {
+          "subscriptionId": "purchase-example",
+          "field": "effective_end",
+          "value": {
+            "endsOn": "2027-01-15"
+          },
+          "origin": "legacy",
+          "recordedAt": "2026-12-23T09:00:00Z",
+          "revision": 1,
+          "zone": "America/Los_Angeles"
+        }
+      ],
+      "excluded": false,
+      "purpose": "cost_projection",
+      "asOf": "2026-12-23T09:03:00Z",
+      "resolved": {
+        "subscriptionId": "purchase-example",
+        "renewal": "fixed_term",
+        "renewalOrigin": "legacy",
+        "projectedCoverage": "covered",
+        "coveredUntilExclusive": "2027-01-15T08:00:00Z",
+        "expectedNextRenewal": "none",
+        "coverageOrigin": "legacy",
+        "payer": "sponsor",
+        "payerOrigin": "legacy",
+        "price": {
+          "notBilled": true
+        },
+        "priceOrigin": "legacy",
+        "missingFields": [],
+        "needsReview": [],
+        "actions": []
+      }
+    },
+    {
+      "name": "Nothing set",
+      "subscriptionId": "purchase-example",
+      "recordedAt": "2026-12-23T09:00:00Z",
+      "settings": {
+        "zone": "America/Los_Angeles"
+      },
+      "facts": [],
+      "excluded": false
+    }
+  ]
+}

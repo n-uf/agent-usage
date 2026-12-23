@@ -1,0 +1,104 @@
+# Usage exchange contract, version 2
+
+How programs that read AI usage limits share what they measured, without a daemon, a common
+folder or a token. Each program writes files in a folder of its own and may read its peers'. All
+of them pick a value with the same rules, so they show the same one.
+
+This is this repository's own contract. The files one level up are a verbatim copy of another
+one, and nothing here changes them.
+
+| File | What it defines |
+|---|---|
+| [`record.schema.json`](record.schema.json) | `schemaVersion: 2`. What one writer publishes about one seat and product: meters, balances, and the latest check per source. |
+| [`result.schema.json`](result.schema.json) | `resultVersion: 1`. The selection from every record at one time. |
+| [`subscription.schema.json`](subscription.schema.json) | `registerVersion: 1`. What was purchased and until when. Private to its owner and apart from any measurement. |
+| [`fixtures/`](fixtures) | Input and expected output for an implementation in any language. |
+
+The three versions move independently of each other and of the library's. A change of meaning
+needs a new version and, for a record, a new folder beside `v2`.
+
+## Whose limits: the seat key
+
+```text
+<vendor>/s-<hex>       hex = first 8 bytes of SHA-256("seat:v1" NUL vendor NUL account NUL organization)
+<vendor>/local-<hex>   hex = first 8 bytes of SHA-256("local:v1" NUL machine NUL vendor NUL product NUL profile)
+<vendor>/named-<slug>  a name the operator gave
+```
+
+- Vendors, products, profiles and names are `^[a-z0-9][a-z0-9-]{0,31}$`.
+- An id loses the ASCII white space round it (space, tab, LF, VT, FF, CR). It is lower-cased only
+  if all of it is a UUID in the 8-4-4-4-12 form. Any other id keeps its case.
+- An id with a NUL or another control character (Unicode category Cc), or longer than 512 bytes,
+  is refused.
+- An absent organization is the empty string. A vendor whose limits always belong to an
+  organization (`anthropic`) needs one before anything is published.
+- An address, a display name, a profile's name or a folder is never an input.
+- A `local-` key takes no evidence from other programs and is never exported or acted on.
+- A key correlates readings. It does not prove who sent one.
+
+**Attributing a tokenless Claude reading.** Read the folder's `oauthAccount` before the process
+starts and again after it answers, and take the process's own word (address and organization
+name) from its `initialize` answer. Publish only when both ids are there and equal in both reads,
+the process's word agrees with the record, and no other known folder has the same words under
+other ids. Anything else is `fixtures/identity.json`'s `bracket` errors: show it locally, publish
+nothing.
+
+## Files
+
+`<root>/readings/v2/<product>/<vendor>/<rest of the seat key>.json`, one record each, at most
+256 KiB. Only the owner of `<root>` writes there. Folders are `0700` and files `0600`. A writer
+flushes a temporary file in the same folder and renames it over the target. It never replaces a
+record with a newer `schemaVersion`. A reader follows no link below the root, checks that the
+record's own `vendor`, `product` and `seatKey` match the path, and never creates a peer's folder.
+
+A record holds no address, name, path, prompt or credential. The outcomes `no_sign_in` and
+`access_denied` are about one user's machine, not about the seat: a writer files them as
+`unavailable`, so that others know the source was just tried and not why it gave nothing.
+
+## Selecting
+
+For one seat, product, time and maximum age:
+
+1. **What counts.** Records of that seat and product. Observations and checks at most five seconds
+   ahead of the reader's clock.
+2. **Meters** are apart by id, scope, cadence, unit and currency. Within one, observations are one
+   period when they share the issuer's `periodId`, or else when their resets are at most five
+   seconds after the earliest of them. A period is over when its earliest reset is, and takes all
+   its observations with it.
+3. **No known reset** on a running meter: shown (`displayOnly`) while it is younger than the
+   maximum age and than five minutes, and only when no period with a known end is left.
+4. **Which period:** the one with the newest observation.
+5. **Which observation:** the newest one with `timeBasis: source` against the newest `capture`.
+   The dated one wins unless the capture is later. A later capture wins if it shows more use or a
+   refusal. If it shows less use of an accumulating meter (`fixed`, `calendar_months`), the dated
+   one wins and the result says `capture_regression`. For the product `claude` the dated one also
+   wins over a capture at most 60 seconds later. Otherwise the later capture wins.
+6. **Ties** at one moment go by source (`subscription_api`, `provider_api`, `status_line`,
+   `claude_code`, `codex_sessions`, `antigravity_cli`, then by name), then to more use, then to a
+   refusal, then by the entry's JSON text with sorted members. Two observations of one source and
+   moment that differ are a `value_conflict`.
+7. **Balances:** the newest, and no regression rule, since a top-up lowers what is used.
+8. **Checks:** the latest per source, in source-name order. At one moment a failure goes before a
+   success, in the order `busy`, `access_denied`, `no_sign_in`, `no_plan`, `invalid_response`,
+   `offline`, `unsupported`, `unavailable`, `empty`, `in_progress`, `ok`. Another program's
+   `access_denied` and `no_sign_in` do not count.
+9. **Busy deadlines:** `nextTryAt` counts for at most ten minutes from its check when another
+   program wrote it, and seven days in the reader's own record. A later `ok` of the same source
+   ends it, though another program's `ok` does not end the reader's own. A check shows the latest
+   deadline in force for its source.
+
+The answer never blends observations, never extends a time on a re-read, and never infers a full
+allowance from a passed reset. The order of the records never changes it.
+
+A program asks a provider only when no busy deadline covers that source (or the whole
+`quota_domain`), a manual refresh included.
+
+## Fixtures
+
+- `identity.json`: `vectors`, `pairs`, `refused` (never a key), `publishing` (a key only with what
+  the vendor requires), `local`, `named`, `keys` (the grammar), `bracket`.
+- `selection.json`: `cases` (every order of `inputs` gives `expected`, complete) and `pools`.
+- `subscription.json`: `cases` (`expected` complete, or `error`), `combined`, `legacy`.
+
+`crates/agent-usage-model/tests/v2_*.rs` and `subscriptions.rs` run all of them. Every name, id
+and number in them is invented.
