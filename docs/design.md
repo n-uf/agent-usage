@@ -458,10 +458,21 @@ tested without a C compiler) or the model.
 | `char *au_cache_read(request_json)` | a shared entry, no lock |
 | `char *au_find_claude(request_json)` | cl_audit's file-only places for `claude` |
 | `void au_credential_provide(sink, status, token, key, expires_at, plan)` | the host's answer inside its callback; every string is copied |
+| `char *au_providers(void)`, `char *au_discover(request_json)` | the providers in this build; what is there of them, from files alone |
+| `char *au_v2_seat_key(request_json)`, `char *au_claude_folder_identity(request_json)` | a seat's opaque key from ids, from a local profile, from a name, or from a Claude Code folder's own record |
+| `char *au_v2_peek(request_json)`, `char *au_v2_observe(request_json)`, `char *au_v2_refresh(request_json)` | the v2 exchange (above): read, publish, ask once |
 
+- The v2 calls take no host and no callback: they need no token and no network of the host's. Their
+  work is `agent_usage_collect::wire_v2`.
+- With the `subscriptions` feature `au_eval` also has `subscription.resolve`; the model's own
+  `host::eval` does not, so its operations are the same in every build.
+- **Variants.** `scripts/build-mac.sh` builds `minimal` (Claude) or `consumer` (Claude, Codex,
+  Antigravity, subscriptions). The archive is stripped of debugging symbols (it was 27 MB of
+  mostly the standard library's) and holds no time of day, so a sha256 can be reproduced.
 - Every `char *` result is a new NUL-terminated UTF-8 JSON object and **never `NULL`**. A call
   that cannot be made, or a panic, is `{"error": "...", "kind": "badInput" | "unknownOp" |
-  "noTransport" | "internal"}`. A failed read is a result whose `outcome` says how.
+  "noTransport" | "unsupported" | "internal"}`. A failed read is a result whose `outcome` says
+  how.
 - **`now` is always an argument** to the collector calls and is required; a request without it
   is refused before any credential is read.
 - The credential callback fills an opaque sink through `au_credential_provide` before it

@@ -31,7 +31,9 @@ Anything that touches the machine belongs in `agent-usage-collect`.
 ## The credential rule
 
 **No crate here reads a credential.** They do not link Security.framework, never call the
-`security` tool and never open `~/.claude`. The host (cl_audit keeps its Keychain reader in
+`security` tool and never open a file that holds a token. (To know whose a reading is, the v2
+calls look at the account ids and names Claude Code records in `.claude.json`. The ids go into a
+hash, and none of it is in a record or a result.) The host (cl_audit keeps its Keychain reader in
 Swift) answers a `Credentials` callback with a token, or with "none", "denied" or "unreadable".
 The token is held in memory as a `Secret` (no `Display`, a `Debug` that shows nothing, zeroed
 on drop) while the reader's sign-in is kept, is never written to a file, a log or the cache,
@@ -89,6 +91,23 @@ A read request always carries `now` (the host's clock; the call's own time moves
   "cache": { "dir": "/path/to/a/cache/folder", "key": "ann@example.com/lab" } }
 ```
 
+### Sharing readings between programs
+
+Programs of one user can each measure and still show the same value, with no daemon and no common
+folder: each writes records under a root of its own and is told which peers' roots it may read.
+[`contract/v2/`](contract/v2/README.md) defines the files and the choice among them.
+
+| From C or Swift | What it does |
+| --- | --- |
+| `au_v2_peek` | what is known now, from files alone |
+| `au_v2_observe` | publishes a measurement the app already has |
+| `au_v2_refresh` | asks one source, once among all of the user's programs, or uses what another just found |
+| `au_v2_seat_key`, `au_claude_folder_identity` | whose limits: an opaque key, never an address or a name |
+| `au_providers`, `au_discover` | what this build can read, and what of it is on this machine |
+
+From Rust these are `agent_usage_collect::reader_v2` and `providers`, and the selection alone is
+`agent_usage_model::v2::select_peek`.
+
 ## Running the tests
 
 ```sh
@@ -115,7 +134,20 @@ no real credentials and no real `claude` are used.
 ```sh
 scripts/build-mac.sh   # dist/mac/{libagent_usage.a,agent_usage.h,module.modulemap}
 scripts/smoke.sh       # links it from C and from Swift (import AgentUsage)
+
+# one variant, in a folder of its own
+AGENT_USAGE_VARIANT=minimal scripts/build-mac.sh && DIST_DIR=dist/mac-minimal scripts/smoke.sh
+AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh && DIST_DIR=dist/mac-consumer scripts/smoke.sh
 ```
+
+| Variant | Folder | Providers | `subscription.resolve` |
+| --- | --- | --- | --- |
+| `minimal` | `dist/mac-minimal/` | Claude | no |
+| `consumer` | `dist/mac-consumer/` | Claude, Codex, Antigravity | yes |
+| none given | `dist/mac/` | as `consumer` | yes |
+
+Every variant exports every function of the header. Debugging symbols, the standard library's
+above all, are stripped, and the same source and toolchain give the same bytes.
 
 `build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0` **without**
 the `http` feature (no TLS stack; the host supplies the network), checks that the library has

@@ -46,6 +46,7 @@ use agent_usage_collect::transport::{
     HttpRequest, HttpResponse, Transport, TransportError, MAX_BODY,
 };
 use agent_usage_collect::wire::{self, WireError};
+use agent_usage_collect::wire_v2;
 use agent_usage_model::host::ReaderHandle;
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -134,7 +135,8 @@ unsafe fn json_arg(p: *const c_char, what: &str) -> Result<Value, WireError> {
 /// (`"limit.full"`), `input_json` its input object (`NULL` is `{}`). The host's clock is an
 /// argument: an operation that judges a time takes `"now"`, and one that reads numbers from a
 /// reply takes `"source"` too; without them the call is `badInput` (there is no default
-/// clock).
+/// clock). A library with the `subscriptions` feature also has `"subscription.resolve"`, over a
+/// register of `contract/v2/subscription.schema.json`.
 ///
 /// Returns the operation's JSON result, or `{"error": ..., "kind": "unknownOp" | "badInput"}`.
 /// Never `NULL`; release with [`au_free`].
@@ -152,6 +154,11 @@ pub unsafe extern "C" fn au_eval(op: *const c_char, input_json: *const c_char) -
             // SAFETY: as above.
             unsafe { json_arg(input_json, "input_json")? }
         };
+        #[cfg(feature = "subscriptions")]
+        if op == "subscription.resolve" {
+            return agent_usage_model::subscriptions::resolve_json(&input)
+                .map_err(|e| WireError::bad_input(e.to_string()));
+        }
         agent_usage_model::host::eval(op, &input).map_err(model_error)
     })
 }
@@ -833,6 +840,99 @@ pub unsafe extern "C" fn au_find_claude(request_json: *const c_char) -> *mut c_c
     })
 }
 
+// -- the v2 exchange -----------------------------------------------------------------------------
+
+/// One JSON request through `call`.
+///
+/// # Safety
+/// `request_json` is `NULL` or a NUL-terminated string valid for the call.
+unsafe fn requested(
+    request_json: *const c_char,
+    call: fn(&Value) -> Result<Value, WireError>,
+) -> *mut c_char {
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        call(unsafe { &json_arg(request_json, "request_json")? })
+    })
+}
+
+/// The providers this library was built with: `{"providers": [{"vendor", "product", "source",
+/// "passive", "verifiedIdentity"}]}`.
+#[no_mangle]
+pub extern "C" fn au_providers() -> *mut c_char {
+    guarded(|| Ok(wire_v2::providers()))
+}
+
+/// The sign-ins and traces of use there are of those providers, from files alone: `{"home"}` in
+/// (`null`: the user's own home, from the user database), `{"sources": [...]}` out. Starts
+/// nothing. See `agent_usage_collect::wire_v2::discover`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_discover(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::discover) }
+}
+
+/// A seat key from a vendor's ids, a local profile or an operator's name. See
+/// `agent_usage_collect::wire_v2::seat_key_v2`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_v2_seat_key(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::seat_key_v2) }
+}
+
+/// What is known of a seat now, from the exchange files alone: no lock, no vendor, nothing
+/// made. Returns a result (`contract/v2/result.schema.json`). See
+/// `agent_usage_collect::wire_v2::peek`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_v2_peek(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::peek) }
+}
+
+/// Publishes a measurement the host already has under the host's own root. Asks no vendor. See
+/// `agent_usage_collect::wire_v2::observe`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_v2_observe(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::observe) }
+}
+
+/// Asks one source at most once among all of this user's programs, or joins the one that is
+/// asking. Blocks up to the wait and the source's own time. See
+/// `agent_usage_collect::wire_v2::refresh`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_v2_refresh(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::refresh) }
+}
+
+/// The seat a Claude Code folder is signed in to, from the folder's own record: neither the ids
+/// nor the address in it are in the answer. See
+/// `agent_usage_collect::wire_v2::claude_folder_identity`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_claude_folder_identity(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::claude_folder_identity) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -854,6 +954,94 @@ mod tests {
         // SAFETY: returned by au_eval, freed once.
         unsafe { au_free(p) };
         v
+    }
+
+    /// A v2 call with a request, or with `NULL`.
+    fn v2(f: unsafe extern "C" fn(*const c_char) -> *mut c_char, request: Option<Value>) -> Value {
+        let request = request.map(|r| CString::new(r.to_string()).unwrap());
+        // SAFETY: `NULL` or a valid string; the result is taken and freed by `take`.
+        take(unsafe { f(request.as_ref().map_or(std::ptr::null(), |r| r.as_ptr())) })
+    }
+
+    /// Whether the collector has a product. It may have more than this crate's features ask for:
+    /// cargo builds one collector for all of a workspace.
+    fn has(product: &str) -> bool {
+        let all = take(au_providers());
+        let all = all["providers"].as_array().unwrap();
+        all.iter().any(|p| p["product"] == product)
+    }
+
+    #[test]
+    fn every_v2_call_answers_an_object_whatever_it_is_given() {
+        type Call = unsafe extern "C" fn(*const c_char) -> *mut c_char;
+        let calls: [Call; 6] = [
+            au_discover,
+            au_v2_seat_key,
+            au_v2_peek,
+            au_v2_observe,
+            au_v2_refresh,
+            au_claude_folder_identity,
+        ];
+        for f in calls {
+            for request in [None, Some(json!([])), Some(json!({"home": 3, "now": "x"}))] {
+                let v = v2(f, request);
+                // (a build without the provider says that first)
+                let unsupported = !has("claude") && v["kind"] == "unsupported";
+                assert!(v["kind"] == "badInput" || unsupported, "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_v2_calls_work_over_the_boundary() {
+        // nothing under this folder exists, and nothing is made there
+        let nowhere = "/definitely/not/here";
+        let ids = json!({"vendor": "anthropic", "accountId": "acct-example",
+                         "organizationId": "org-personal"});
+        let key = v2(au_v2_seat_key, Some(ids))["seatKey"].clone();
+        assert_eq!(key, "anthropic/s-9de432187002a1d3");
+        let peek = json!({"now": 1_800_000_000, "seatKey": key, "product": "claude",
+                          "peerRoots": [nowhere]});
+        let v = v2(au_v2_peek, Some(peek));
+        assert_eq!(
+            (&v["resultVersion"], &v["snapshot"]),
+            (&json!(1), &Value::Null)
+        );
+        let refresh = json!({"now": 1_800_000_000, "ownerRoot": nowhere, "seatKey": key,
+                             "product": "claude"});
+        assert_eq!(v2(au_v2_refresh, Some(refresh))["refresh"], "no_source");
+        let v = v2(au_discover, Some(json!({"home": nowhere})));
+        assert_eq!(v["sources"], json!([]));
+        let v = v2(
+            au_claude_folder_identity,
+            Some(json!({"home": nowhere, "configDir": null})),
+        );
+        if has("claude") {
+            assert_eq!(v["problem"], "no_record");
+        } else {
+            assert_eq!(v["kind"], "unsupported");
+        }
+        for (asked_for, product) in [
+            (cfg!(feature = "provider-claude"), "claude"),
+            (cfg!(feature = "provider-codex"), "codex"),
+            (cfg!(feature = "provider-antigravity"), "antigravity"),
+        ] {
+            assert!(!asked_for || has(product), "{product}");
+        }
+    }
+
+    #[test]
+    fn the_register_is_there_only_with_its_feature() {
+        let register = r#"{"registerVersion": 1, "asOf": "2026-12-23T09:03:00Z", "purpose": "coverage",
+            "subscription": {"id": "p", "vendor": "anthropic", "product": "claude"}}"#;
+        let v = call("subscription.resolve", Some(register));
+        if cfg!(feature = "subscriptions") {
+            assert_eq!(v["projectedCoverage"], "unknown");
+            let v = call("subscription.resolve", Some("{}"));
+            assert_eq!(v["kind"], "badInput");
+        } else {
+            assert_eq!(v["kind"], "unknownOp");
+        }
     }
 
     #[test]
