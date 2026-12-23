@@ -50,8 +50,8 @@
   },
   "$defs": {
     "conflict": {
-      "description": "capture_regression: a later capture shows less use than the provider's own figure for the same period. value_conflict: two equally credible observations of one moment disagree.",
-      "enum": ["capture_regression", "value_conflict"]
+      "description": "capture_regression: a later capture shows less use than the provider's own figure for the same period. conflicting_values: two equally credible observations of one moment disagree.",
+      "enum": ["capture_regression", "conflicting_values"]
     },
     "age": {
       "type": "object",

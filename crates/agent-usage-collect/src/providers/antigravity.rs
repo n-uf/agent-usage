@@ -198,7 +198,7 @@ fn read_bucket(b: &Value, scope: &str, now: Timestamp) -> Option<WindowV2> {
         scope: scope.to_string(),
         cadence: Cadence::Rolling { seconds },
         state: if untouched {
-            MeterState::IdleUnstarted
+            MeterState::Idle
         } else {
             MeterState::Active
         },
@@ -210,7 +210,7 @@ fn read_bucket(b: &Value, scope: &str, now: Timestamp) -> Option<WindowV2> {
             remaining: Some(remaining),
         },
         unlimited: false,
-        locked: None,
+        refusal: None,
         resets_at,
         period_id: None,
         observed_at: now,

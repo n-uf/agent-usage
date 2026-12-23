@@ -3,12 +3,87 @@
 
 mod v2_common;
 
+use agent_usage_model::claude::usage::windows_v2;
+use agent_usage_model::model::{Source, Usage};
 use agent_usage_model::v2::{
-    combine_pools, select_peek, select_peek_from, throttle_until, Origin, PeekInput, PeekResultV1,
-    RecordV2, SeatKey, Timestamp,
+    combine_pools, select_peek, select_peek_from, throttle_until, Conflict, Origin, PeekInput,
+    PeekResultV1, RecordV2, Refusal, SeatKey, TimeBasis, Timestamp,
 };
 use serde_json::{json, Value};
 use v2_common::{fixture, list, orders, text, Schemas};
+
+/// Claude's own windows accumulate, so an old answer of Claude Code's that arrives more than a
+/// minute after the provider's figure does not put the use back.
+#[test]
+fn a_stale_claude_code_answer_does_not_undo_the_providers_figure() {
+    let seat = SeatKey::parse("anthropic/s-9de432187002a1d3").unwrap();
+    let then = 1_798_016_400.0;
+    let record = |at: f64, used: f64, source: &str, basis| {
+        let mut u = Usage::empty(at, Source::Endpoint);
+        u.five_hour = Some(used);
+        u.five_hour_resets = Some(then + 3_600.0);
+        u.weekly = Some(used);
+        u.weekly_resets = Some(then + 86_400.0);
+        let mut r = RecordV2::new(seat.clone(), "claude");
+        r.windows = windows_v2(&u, &[], source, basis);
+        r
+    };
+    let records = [
+        record(then, 62.0, "subscription_api", TimeBasis::Source),
+        record(then + 120.0, 54.0, "claude_code", TimeBasis::Capture),
+    ];
+    let as_of = Timestamp::from_epoch(then + 180.0).unwrap();
+    let got = select_peek(&records, &seat, "claude", as_of, 300);
+    let windows = got.snapshot.unwrap().windows;
+    assert_eq!(windows.len(), 2);
+    for w in windows {
+        assert_eq!(w.window.source, "subscription_api", "{}", w.window.id);
+        assert_eq!(
+            w.conflict,
+            Some(Conflict::CaptureRegression),
+            "{}",
+            w.window.id
+        );
+    }
+}
+
+#[test]
+fn a_refusal_is_one_of_seven_words_and_the_schema_has_each() {
+    let schemas = Schemas::load();
+    let window = |refusal: &str| {
+        json!({
+            "schemaVersion": 2, "producerVersion": "0", "vendor": "anthropic", "product": "claude",
+            "seatKey": "anthropic/s-9de432187002a1d3", "credits": [], "checks": [],
+            "windows": [{
+                "id": "weekly", "scope": "all", "cadence": {"kind": "fixed", "seconds": 604_800},
+                "state": "active", "unit": "percent", "refusal": refusal,
+                "observedAt": "2026-12-23T09:00:00Z", "timeBasis": "source",
+                "source": "subscription_api",
+            }],
+        })
+    };
+    for word in [
+        "limit_reached",
+        "five_hour_limit",
+        "weekly_limit",
+        "out_of_credits",
+        "spend_limit_reached",
+        "plan_not_eligible",
+        "other",
+    ] {
+        let r = RecordV2::from_value_strict(&window(word)).unwrap();
+        assert_eq!(r.windows[0].refusal.map(Refusal::as_str), Some(word));
+        let out = r.to_value();
+        assert_eq!(out["windows"][0]["refusal"], word);
+        assert_eq!(schemas.problems("record.schema.json#", &out), [""; 0]);
+    }
+    // a word from a newer writer is still a refusal
+    let r = RecordV2::from_value(&window("something_new")).unwrap();
+    assert_eq!(r.windows[0].refusal, Some(Refusal::Other));
+    assert!(!schemas
+        .problems("record.schema.json#", &window("something_new"))
+        .is_empty());
+}
 
 struct Case {
     seat: SeatKey,

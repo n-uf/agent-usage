@@ -238,7 +238,7 @@ fn an_answer_without_numbers_is_an_answer() {
     fs::remove_file(h.claude()).unwrap();
     let r = &h.read(&["--wait"])["results"][0];
     assert_eq!(r["checks"][0]["outcome"], "unavailable");
-    assert_eq!(r["checks"][0]["stage"], "start");
+    assert_eq!(r["checks"][0]["failureStage"], "start");
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn two_seats_are_two_results_and_two_folders_of_one_are_one() {
         .find(|r| r["seatKey"] == two.as_str())
         .unwrap();
     assert_eq!(team["snapshot"], Value::Null);
-    assert_eq!(team["checks"][0]["stage"], "identity");
+    assert_eq!(team["checks"][0]["failureStage"], "identity");
     assert!(results.iter().any(|r| r["refresh"] == "refreshed"));
 }
 
@@ -343,7 +343,7 @@ fn a_hanging_claude_is_given_its_time_and_no_more() {
     fs::write(h.work().join("mode"), "hang").unwrap();
     let started = Instant::now();
     let r = &h.read(&["--wait", "--timeout", "1"])["results"][0];
-    assert_eq!(r["checks"][0]["stage"], "timeout");
+    assert_eq!(r["checks"][0]["failureStage"], "timeout");
     // its time, and the steps of stopping one that ignores SIGTERM
     assert!(
         started.elapsed() < Duration::from_secs(8),

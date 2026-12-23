@@ -23,7 +23,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -60,7 +60,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -96,7 +96,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -149,7 +149,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -186,7 +186,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -222,7 +222,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -399,7 +399,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -436,7 +436,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -472,7 +472,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -525,7 +525,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -562,7 +562,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -598,7 +598,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -651,7 +651,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -688,7 +688,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -718,7 +718,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -767,7 +767,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -804,7 +804,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -812,8 +812,7 @@
                 "used": "62",
                 "limit": "100",
                 "remaining": "38",
-                "locked": true,
-                "lockedReason": "weekly_limit",
+                "refusal": "weekly_limit",
                 "resetsAt": "2026-12-24T09:00:00Z",
                 "observedAt": "2026-12-23T09:00:30Z",
                 "timeBasis": "capture",
@@ -836,7 +835,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -844,8 +843,7 @@
               "used": "62",
               "limit": "100",
               "remaining": "38",
-              "locked": true,
-              "lockedReason": "weekly_limit",
+              "refusal": "weekly_limit",
               "resetsAt": "2026-12-24T09:00:00Z",
               "observedAt": "2026-12-23T09:00:30Z",
               "timeBasis": "capture",
@@ -1420,7 +1418,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1451,7 +1449,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1481,7 +1479,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -1495,14 +1493,14 @@
               "source": "subscription_api",
               "ageSeconds": 180,
               "freshness": "fresh",
-              "conflict": "value_conflict"
+              "conflict": "conflicting_values"
             }
           ],
           "credits": []
         },
         "checks": [],
         "refresh": "not_requested",
-        "conflict": "value_conflict",
+        "conflict": "conflicting_values",
         "automatedActionAllowed": false
       }
     },
@@ -1526,7 +1524,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1556,7 +1554,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -1598,7 +1596,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1628,7 +1626,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -1670,7 +1668,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1700,7 +1698,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -1742,7 +1740,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1778,7 +1776,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -1827,7 +1825,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1865,7 +1863,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -1901,7 +1899,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -1950,7 +1948,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2011,7 +2009,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2042,7 +2040,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2092,7 +2090,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2123,7 +2121,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2153,7 +2151,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -2195,7 +2193,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2226,7 +2224,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2256,7 +2254,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -2299,7 +2297,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2330,7 +2328,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2361,7 +2359,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2391,7 +2389,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -2433,7 +2431,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2465,7 +2463,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2496,7 +2494,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -2539,7 +2537,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2568,7 +2566,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -2611,7 +2609,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2659,7 +2657,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2707,7 +2705,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2744,7 +2742,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -2773,7 +2771,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -2822,7 +2820,7 @@
                 "id": "monthly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "calendar_months",
+                  "kind": "calendar_month",
                   "months": 1,
                   "zone": "UTC"
                 },
@@ -2853,7 +2851,7 @@
               "id": "monthly",
               "scope": "all",
               "cadence": {
-                "kind": "calendar_months",
+                "kind": "calendar_month",
                 "months": 1,
                 "zone": "UTC"
               },
@@ -2896,10 +2894,10 @@
                 "id": "five_hour",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 18000
                 },
-                "state": "idle_unstarted",
+                "state": "idle",
                 "unit": "percent",
                 "used": "0",
                 "limit": "100",
@@ -2926,10 +2924,10 @@
               "id": "five_hour",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 18000
               },
-              "state": "idle_unstarted",
+              "state": "idle",
               "unit": "percent",
               "used": "0",
               "limit": "100",
@@ -2968,7 +2966,7 @@
                 "id": "five_hour",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 18000
                 },
                 "state": "active",
@@ -2999,10 +2997,10 @@
                 "id": "five_hour",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 18000
                 },
-                "state": "not_applicable",
+                "state": "inapplicable",
                 "unit": "percent",
                 "observedAt": "2026-12-23T09:00:00Z",
                 "timeBasis": "source",
@@ -3025,10 +3023,10 @@
               "id": "five_hour",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 18000
               },
-              "state": "not_applicable",
+              "state": "inapplicable",
               "unit": "percent",
               "observedAt": "2026-12-23T09:00:00Z",
               "timeBasis": "source",
@@ -3063,7 +3061,7 @@
                 "id": "five_hour",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 18000
                 },
                 "state": "active",
@@ -3094,7 +3092,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3130,7 +3128,7 @@
               "id": "five_hour",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 18000
               },
               "state": "active",
@@ -3149,7 +3147,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -3198,7 +3196,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3215,7 +3213,7 @@
                 "id": "weekly",
                 "scope": "model:sonnet",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3307,7 +3305,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -3326,7 +3324,7 @@
               "id": "weekly",
               "scope": "model:sonnet",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -3729,7 +3727,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3766,7 +3764,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3802,7 +3800,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -3850,7 +3848,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3887,7 +3885,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -3923,7 +3921,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -3971,7 +3969,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4025,7 +4023,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4062,7 +4060,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4099,7 +4097,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4259,7 +4257,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4296,7 +4294,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4333,7 +4331,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4369,7 +4367,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -4417,7 +4415,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4456,7 +4454,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -4504,7 +4502,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4521,7 +4519,7 @@
                 "id": "a b",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4538,7 +4536,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4555,7 +4553,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4572,7 +4570,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4589,7 +4587,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4606,7 +4604,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "paused",
@@ -4639,7 +4637,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4656,7 +4654,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4672,7 +4670,7 @@
                 "id": "weekly",
                 "scope": "model:sonnet",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4713,7 +4711,7 @@
               "id": "weekly",
               "scope": "model:sonnet",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -4761,7 +4759,7 @@
                 "id": "weekly",
                 "scope": "all",
                 "cadence": {
-                  "kind": "rolling",
+                  "kind": "fixed",
                   "seconds": 604800
                 },
                 "state": "active",
@@ -4791,7 +4789,7 @@
               "id": "weekly",
               "scope": "all",
               "cadence": {
-                "kind": "rolling",
+                "kind": "fixed",
                 "seconds": 604800
               },
               "state": "active",
@@ -4918,7 +4916,7 @@
                 "source": "subscription_api",
                 "outcome": "unavailable",
                 "checkedAt": "2026-12-23T09:02:00Z",
-                "stage": "timeout"
+                "failureStage": "timeout"
               }
             ]
           }
@@ -4957,7 +4955,7 @@
                 "source": "subscription_api",
                 "outcome": "unavailable",
                 "checkedAt": "2026-12-23T09:02:00Z",
-                "stage": "start"
+                "failureStage": "start"
               }
             ]
           }

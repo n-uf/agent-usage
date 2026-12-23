@@ -254,7 +254,7 @@ fn read_window(v: &Value, scope: &str, at: Timestamp) -> Option<WindowV2> {
         currency: None,
         quantities: Quantities::of_limit(used, Decimal::new(100, 0)?),
         unlimited: false,
-        locked: None,
+        refusal: None,
         resets_at,
         period_id: None,
         observed_at: at,

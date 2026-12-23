@@ -65,7 +65,7 @@ words! {
         /// A later capture shows less use than the provider's own figure for the same period.
         CaptureRegression = "capture_regression",
         /// Two equally credible observations of one moment disagree.
-        ValueConflict = "value_conflict",
+        ConflictingValues = "conflicting_values",
     }
 }
 
@@ -339,7 +339,7 @@ fn window_order(a: &WindowV2, b: &WindowV2) -> Ordering {
         .cmp(&a.observed_at)
         .then_with(|| source_rank(&a.source).cmp(&source_rank(&b.source)))
         .then_with(use_order)
-        .then_with(|| b.locked.is_some().cmp(&a.locked.is_some()))
+        .then_with(|| b.refusal.is_some().cmp(&a.refusal.is_some()))
         .then_with(|| a.to_value().to_string().cmp(&b.to_value().to_string()))
 }
 
@@ -499,9 +499,9 @@ fn choose<'a>(period: &Period<'a>, product: &str) -> (&'a WindowV2, Option<Confl
         w.observed_at == chosen.observed_at
             && w.time_basis == chosen.time_basis
             && w.source == chosen.source
-            && (w.quantities != chosen.quantities || w.locked != chosen.locked)
+            && (w.quantities != chosen.quantities || w.refusal != chosen.refusal)
     });
-    (chosen, disputed.then_some(Conflict::ValueConflict))
+    (chosen, disputed.then_some(Conflict::ConflictingValues))
 }
 
 /// Between the producer's dated figure and a later capture: which one, and whether the capture
@@ -509,7 +509,7 @@ fn choose<'a>(period: &Period<'a>, product: &str) -> (&'a WindowV2, Option<Confl
 fn prefer<'a>(dated: &'a WindowV2, capture: &'a WindowV2, product: &str) -> (&'a WindowV2, bool) {
     let running = dated.state == MeterState::Active && capture.state == MeterState::Active;
     let order = capture.quantities.compare_use(&dated.quantities);
-    if order == Some(Ordering::Greater) || (capture.locked.is_some() && dated.locked.is_none()) {
+    if order == Some(Ordering::Greater) || (capture.refusal.is_some() && dated.refusal.is_none()) {
         return (capture, false);
     }
     if running && dated.cadence.accumulates() && order == Some(Ordering::Less) {
@@ -565,7 +565,7 @@ fn select_credits(inputs: &[PeekInput], as_of: Timestamp, max_age: u64) -> Vec<C
                 credit: chosen.clone(),
                 age_seconds: age,
                 freshness: freshness(age, max_age),
-                conflict: disputed.then_some(Conflict::ValueConflict),
+                conflict: disputed.then_some(Conflict::ConflictingValues),
             })
         })
         .collect()

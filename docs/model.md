@@ -25,8 +25,9 @@ always an input (seconds since 1970, `f64`). It builds natively and for
 - **The older reading stays.** `claude::usage::windows_v2` and `credits_v2` turn a `Usage` into v2
   entries, and `usage_from_v2` projects back what the two-window form can say, with the oldest
   observation time among the entries so that nothing looks newer than it is.
-- **Claude's windows are `rolling`**, as in the contract's worked example. All writers must agree on
-  it: a cadence is part of what makes two observations the same meter.
+- **Claude's windows are `fixed`.** Their use only accumulates until the reset, so an old answer of
+  Claude Code's that arrives later does not undo the provider's own figure. All writers must agree
+  on it: a cadence is part of what makes two observations the same meter.
 - **`seat_key` and `seat_key_verified`.** The first hashes what it is given, with an absent
   organization as the empty string. The second also refuses an absence the vendor does not have,
   and is the one to use before publishing.

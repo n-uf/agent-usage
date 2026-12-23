@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
              "\"schemaVersion\": 2, \"producerVersion\": \"1.0\", \"vendor\": \"anthropic\", \"product\": \"claude\","
              "\"seatKey\": \"" SEAT "\", \"credits\": [],"
              "\"checks\": [{\"source\": \"subscription_api\", \"outcome\": \"ok\", \"checkedAt\": \"" MEASURED "\"}],"
-             "\"windows\": [{\"id\": \"weekly\", \"scope\": \"all\", \"cadence\": {\"kind\": \"rolling\", \"seconds\": 604800},"
+             "\"windows\": [{\"id\": \"weekly\", \"scope\": \"all\", \"cadence\": {\"kind\": \"fixed\", \"seconds\": 604800},"
              "\"state\": \"active\", \"unit\": \"percent\", \"used\": \"62\", \"limit\": \"100\", \"remaining\": \"38\","
              "\"resetsAt\": \"2026-12-24T09:00:00Z\", \"observedAt\": \"" MEASURED "\", \"timeBasis\": \"source\","
              "\"source\": \"subscription_api\"}]}}",

@@ -110,9 +110,9 @@ words! {
     MeterState {
         Active = "active",
         /// The plan has it and nothing was used since the last reset, so no period runs.
-        IdleUnstarted = "idle_unstarted",
+        Idle = "idle",
         /// The source says this plan has no such meter.
-        NotApplicable = "not_applicable",
+        Inapplicable = "inapplicable",
     }
 }
 
@@ -171,11 +171,13 @@ words! {
 
 words! {
     /// Why a provider refuses a meter's use now. Its own words are reduced to these.
-    LockedReason {
+    Refusal {
+        LimitReached = "limit_reached",
         FiveHourLimit = "five_hour_limit",
         WeeklyLimit = "weekly_limit",
-        LimitReached = "limit_reached",
         OutOfCredits = "out_of_credits",
+        SpendLimitReached = "spend_limit_reached",
+        PlanNotEligible = "plan_not_eligible",
         Other = "other",
     }
 }
@@ -188,7 +190,7 @@ pub enum Cadence {
     /// An interval in which use only accumulates until the reset.
     Fixed { seconds: u64 },
     /// Whole months in a known time zone, accumulating.
-    CalendarMonths { months: u32, zone: String },
+    CalendarMonth { months: u32, zone: String },
     /// A balance or a cap that does not reset.
     Steady,
 }
@@ -199,7 +201,7 @@ impl Cadence {
     }
 
     fn accumulates(&self) -> bool {
-        matches!(self, Cadence::Fixed { .. } | Cadence::CalendarMonths { .. })
+        matches!(self, Cadence::Fixed { .. } | Cadence::CalendarMonth { .. })
     }
 
     /// The cadence as the wire writes it.
@@ -207,8 +209,8 @@ impl Cadence {
         match self {
             Cadence::Rolling { seconds } => json!({"kind": "rolling", "seconds": seconds}),
             Cadence::Fixed { seconds } => json!({"kind": "fixed", "seconds": seconds}),
-            Cadence::CalendarMonths { months, zone } => {
-                json!({"kind": "calendar_months", "months": months, "zone": zone})
+            Cadence::CalendarMonth { months, zone } => {
+                json!({"kind": "calendar_month", "months": months, "zone": zone})
             }
             Cadence::Steady => json!({"kind": "steady"}),
         }
@@ -228,7 +230,7 @@ impl Cadence {
             "fixed" => Some(Cadence::Fixed {
                 seconds: seconds()?,
             }),
-            "calendar_months" => Some(Cadence::CalendarMonths {
+            "calendar_month" => Some(Cadence::CalendarMonth {
                 months: m
                     .get("months")
                     .and_then(Value::as_u64)
@@ -449,8 +451,8 @@ pub struct WindowV2 {
     pub quantities: Quantities,
     /// The provider says there is no cap. Then neither a limit nor a remainder is given.
     pub unlimited: bool,
-    /// The provider refuses use on this meter now, and why if it said.
-    pub locked: Option<LockedReason>,
+    /// The provider refuses use on this meter now, and why.
+    pub refusal: Option<Refusal>,
     pub resets_at: Option<Timestamp>,
     /// The issuer's own id of the period.
     pub period_id: Option<String>,
@@ -474,7 +476,10 @@ impl WindowV2 {
             currency: optional(m, "currency", text_if(is_currency))?,
             quantities: Quantities::read(m)?,
             unlimited: optional(m, "unlimited", Value::as_bool)?.unwrap_or(false),
-            locked: read_lock(m)?,
+            refusal: optional(m, "refusal", |v| {
+                v.as_str()
+                    .map(|w| Refusal::from_word(w).unwrap_or(Refusal::Other))
+            })?,
             resets_at: optional(m, "resetsAt", instant)?,
             period_id: optional(m, "periodId", text_if(|s| is_token(s, 64)))?,
             observed_at: required(optional(m, "observedAt", instant)?, "observedAt")?,
@@ -504,7 +509,7 @@ impl WindowV2 {
         {
             return Err(RecordError::Bad("resetsAt"));
         }
-        if self.state == MeterState::NotApplicable && (self.quantities.any() || self.unlimited) {
+        if self.state == MeterState::Inapplicable && (self.quantities.any() || self.unlimited) {
             return Err(RecordError::Bad("state"));
         }
         Ok(())
@@ -526,15 +531,12 @@ impl WindowV2 {
         put(&mut m, "currency", self.currency.clone());
         self.quantities.write(&mut m);
         put(&mut m, "unlimited", self.unlimited.then_some(true));
-        if let Some(reason) = self.locked {
-            m.insert("locked".into(), json!(true));
-            m.insert("lockedReason".into(), json!(reason.as_str()));
-        }
+        put(&mut m, "refusal", self.refusal.map(Refusal::as_str));
         match self.resets_at {
             Some(t) => {
                 m.insert("resetsAt".into(), json!(t.to_string()));
             }
-            None if self.state == MeterState::IdleUnstarted => {
+            None if self.state == MeterState::Idle => {
                 m.insert("resetsAt".into(), Value::Null);
             }
             None => {}
@@ -545,17 +547,6 @@ impl WindowV2 {
         m.insert("source".into(), json!(self.source));
         m
     }
-}
-
-/// `locked` and `lockedReason`. A reason this build has no word for is `other`.
-fn read_lock(m: &Obj) -> Read<Option<LockedReason>> {
-    let locked = optional(m, "locked", Value::as_bool)?.unwrap_or(false);
-    let reason = optional(m, "lockedReason", |v| v.as_str().map(str::to_string))?;
-    Ok(locked.then(|| {
-        reason
-            .and_then(|r| LockedReason::from_word(&r))
-            .unwrap_or(LockedReason::Other)
-    }))
 }
 
 // -- credits -------------------------------------------------------------------------------------
@@ -652,7 +643,7 @@ pub struct CheckV2 {
     pub outcome: CheckOutcome,
     pub checked_at: Timestamp,
     /// Where it failed: `start`, `timeout`, `parse`, `identity`.
-    pub stage: Option<String>,
+    pub failure_stage: Option<String>,
     /// The provider's own busy deadline. Never an app's schedule.
     pub next_try_at: Option<Timestamp>,
     /// How far that deadline reaches; `Source` when nothing was said.
@@ -666,7 +657,7 @@ impl CheckV2 {
             source: source.into(),
             outcome,
             checked_at,
-            stage: None,
+            failure_stage: None,
             next_try_at: None,
             throttle_scope: ThrottleScope::Source,
         }
@@ -674,7 +665,7 @@ impl CheckV2 {
 
     /// The same check with the stage it failed at.
     pub fn at_stage(mut self, stage: &str) -> CheckV2 {
-        self.stage = Some(stage.to_string());
+        self.failure_stage = Some(stage.to_string());
         self
     }
 
@@ -687,7 +678,7 @@ impl CheckV2 {
                 "outcome",
             )?,
             checked_at: required(optional(m, "checkedAt", instant)?, "checkedAt")?,
-            stage: optional(m, "stage", text_if(is_source_word))?,
+            failure_stage: optional(m, "failureStage", text_if(is_source_word))?,
             next_try_at: optional(m, "nextTryAt", instant)?,
             throttle_scope: optional(m, "throttleScope", |v| {
                 ThrottleScope::from_word(v.as_str()?)
@@ -702,7 +693,7 @@ impl CheckV2 {
         m.insert("source".into(), json!(self.source));
         m.insert("outcome".into(), json!(self.outcome.as_str()));
         m.insert("checkedAt".into(), json!(self.checked_at.to_string()));
-        put(&mut m, "stage", self.stage.clone());
+        put(&mut m, "failureStage", self.failure_stage.clone());
         put(&mut m, "nextTryAt", self.next_try_at.map(|t| t.to_string()));
         if self.throttle_scope == ThrottleScope::QuotaDomain {
             m.insert("throttleScope".into(), json!("quota_domain"));

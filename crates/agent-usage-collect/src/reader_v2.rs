@@ -190,7 +190,7 @@ fn commit(
         // others learn that the source gave nothing just now, and not why
         if c.outcome.is_local() {
             c.outcome = CheckOutcome::Unavailable;
-            c.stage = None;
+            c.failure_stage = None;
         }
     }
     let written = match guard {

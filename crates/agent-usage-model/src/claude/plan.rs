@@ -142,7 +142,7 @@ fn clean(s: &Option<String>) -> Option<&str> {
 /// The `<n>` of a tier's last `_<n>x` ("default_claude_max_20x" is 20), or `None`. This is the
 /// tier's name, not a size.
 pub fn tier_number(tier: &str) -> Option<u32> {
-    let last = tier.split('_').filter(|p| !p.is_empty()).last()?;
+    let last = tier.split('_').rfind(|p| !p.is_empty())?;
     let digits = last.strip_suffix('x')?;
     let n: u32 = digits.parse().ok()?;
     (n > 0 && n <= 1000).then_some(n)

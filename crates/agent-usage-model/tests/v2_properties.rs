@@ -33,7 +33,7 @@ fn record(r: &mut Random) -> Value {
             w["resetsAt"] = json!(at(NOW - 10 + r.below(30) as i64));
         }
         if r.below(8) == 0 {
-            w["locked"] = json!(true);
+            w["refusal"] = json!("limit_reached");
         }
         w
     };
