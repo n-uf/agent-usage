@@ -5,8 +5,10 @@
 #![allow(unsafe_code)]
 
 use std::collections::BTreeMap;
+#[cfg(target_os = "macos")]
 use std::ffi::CString;
 use std::io;
+#[cfg(target_os = "macos")]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::ExitStatusExt;
@@ -23,10 +25,12 @@ pub struct Spawned {
     pub stdout: OwnedFd,
 }
 
+#[cfg(target_os = "macos")]
 fn cstring(s: &[u8]) -> io::Result<CString> {
     CString::new(s).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in an argument"))
 }
 
+#[cfg(target_os = "macos")]
 fn check(rc: libc::c_int) -> io::Result<()> {
     if rc == 0 {
         Ok(())
