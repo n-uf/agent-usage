@@ -22,6 +22,10 @@ cd "$root"
 selection=(-p nuf-ai-usage --no-default-features --features consumer-providers)
 refuse_direct_read "${selection[@]}"
 remap_build_paths
+# The linker's id of the binary (LC_UUID, and so the signature over it) covers the debug map, which
+# names the object files where they were built. -S leaves the map out before the id is made, so
+# that the same source gives the same sha256 in any folder.
+export RUSTFLAGS="$RUSTFLAGS -Clink-arg=-Wl,-S"
 cargo build --release --locked "${selection[@]}"
 
 bin="$target_dir/release/nuf-ai-usage"
