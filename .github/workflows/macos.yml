@@ -1,0 +1,65 @@
+name: macOS
+
+# Builds what a release publishes for macOS as a release does (scripts/build-mac.sh,
+# scripts/build-cli-mac.sh), with the gates in those scripts: what each library may hold, and no
+# path of the building machine in anything. Then links the libraries from C and Swift and runs them.
+# Publishes nothing and uses no secrets. Formatting, lints, the full tests on Linux and WebAssembly
+# are nuf.yaml's.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces the run still going.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  # as scripts/nuf-rust.sh has it: one toolchain for every check
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  macos:
+    # Apple silicon: the libraries and the command are for arm64 alone
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin
+          rustup default "$RUST_VERSION"
+          cargo --version
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+
+      # the parts that only macOS has: posix_spawn, confstr, the lock folder
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Minimal library, its symbol gate and home-path check
+        run: AGENT_USAGE_VARIANT=minimal scripts/build-mac.sh
+
+      - name: Minimal library from C and Swift
+        run: DIST_DIR=dist/mac-minimal scripts/smoke.sh
+
+      - name: Consumer library, its symbol gate and home-path check
+        run: AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh
+
+      - name: Consumer library from C and Swift
+        run: DIST_DIR=dist/mac-consumer scripts/smoke.sh
+
+      - name: Command, without a path of this machine
+        run: scripts/build-cli-mac.sh
+
+      - name: The release's files, checked once more, and their sums
+        run: scripts/stage-release.sh
