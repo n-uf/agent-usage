@@ -3,6 +3,7 @@
 
 mod v2_common;
 
+use agent_usage_model::decimal::Decimal;
 use agent_usage_model::v2::{
     select_peek_from, Freshness, Level, Origin, PeekInput, PeekResultV1, RecordV2, SeatKey,
     Timestamp, Verdict,
@@ -94,6 +95,222 @@ fn every_case_has_its_verdicts() {
                 assert_eq!(extra, [""; 0], "{name}");
             }
         }
+    }
+}
+
+/// The five hours with these quantities, `gone` of them gone at `NOW`, fresh.
+fn metered(quantities: &[(&str, String)], gone: i64) -> PeekResultV1 {
+    let mut w = limit("five_hour", "0", NOW + 5 * HOUR - gone, NOW);
+    let m = w.as_object_mut().unwrap();
+    m.insert("unit".into(), json!("requests"));
+    m.remove("used");
+    m.remove("limit");
+    for (k, v) in quantities {
+        m.insert((*k).into(), json!(v));
+    }
+    select_at(&[w], NOW)
+}
+
+/// `mantissa / 10^scale` as the wire writes it.
+fn decimal(mantissa: i128, scale: u32) -> String {
+    Decimal::new(mantissa, scale).unwrap().to_string()
+}
+
+/// A share is compared as the decimals it is made of, not as the float nearest to it.
+#[test]
+fn a_share_at_a_threshold_is_not_rounded() {
+    use Level::{Amber, Crimson, Green, Red};
+    use Verdict::{Ahead, OnPace, Spare};
+    // used, limit, percent of the period gone, level, and the verdict: none for a full limit
+    for (used, limit, gone, level_is, pace) in [
+        ("9.95", "10", 60, Crimson, None),
+        ("0.199", "0.2", 60, Crimson, None),
+        ("99.5", "100", 60, Crimson, None),
+        ("9.45", "10", 60, Crimson, Some(Ahead)),
+        ("0.16", "0.2", 60, Red, Some(Ahead)),
+        ("5", "10", 60, Amber, Some(OnPace)),
+        ("2.30", "10", 33, Green, Some(OnPace)),
+        ("4.30", "10", 33, Green, Some(OnPace)),
+        // the other side of each
+        ("9.9499999999999999999", "10", 60, Crimson, Some(Ahead)),
+        ("0.1989999999999999999", "0.2", 60, Crimson, Some(Ahead)),
+        ("99.4999999999999999", "100", 60, Crimson, Some(Ahead)),
+        ("9.4499999999999999999", "10", 60, Red, Some(Ahead)),
+        ("0.1599999999999999999", "0.2", 60, Amber, Some(Ahead)),
+        ("49.9999999999999999", "100", 60, Green, Some(Spare)),
+        ("49.9999999999999999", "100", 50, Green, Some(OnPace)),
+        ("2.2999999999999999999", "10", 33, Green, Some(Spare)),
+        ("4.3000000000000000001", "10", 33, Green, Some(Ahead)),
+    ] {
+        let quantities = [("used", used.to_string()), ("limit", limit.to_string())];
+        let got = metered(&quantities, gone * 180);
+        let name = format!("{used} of {limit}, {gone} percent gone");
+        assert_eq!(level(&got, "five_hour"), Some(level_is), "{name}");
+        assert_eq!(verdict(&got, "five_hour"), pace, "{name}");
+        assert_eq!(got.blocker.is_some(), pace.is_none(), "{name}");
+    }
+}
+
+/// Any limit at any scale, at a threshold and beside it by one in the last place that fits: level,
+/// blocker and pace follow whole-number arithmetic, whether the use or the remainder is given.
+#[test]
+fn any_limit_has_the_same_thresholds() {
+    let mut r = Random(27);
+    let (mut full, mut on_edge) = (0, 0);
+    for _ in 0..20_000 {
+        // the limit is `whole` / 10^`scale`
+        let digits = r.below(12) as u32;
+        let whole = 1 + i128::from(r.below(10u64.pow(1 + digits)));
+        let scale = r.below(16) as u32;
+        // of the period (18000 s) so many tenths of a percent have gone, 18 s each; not all of it,
+        // or it would be over
+        let gone = r.below(1_000) as i128;
+        // used: so many tenths of a percent, at a threshold more often than not
+        let tenths = match r.below(8) {
+            0 => 995,
+            1 => 945,
+            2 => 800,
+            3 => 500,
+            4 => gone + 100,
+            5 => (gone - 100).max(0),
+            _ => i128::from(r.below(1_300)),
+        };
+        // `whole` * `tenths` at 3 places more, then finer still, and there one more or less
+        let finer = r.below(11) as u32;
+        let off = i128::from(r.below(3)) - 1;
+        let unit = 10i128.pow(finer);
+        let used = (whole * tenths * unit + off).max(0);
+        let all = whole * 1_000 * unit;
+        let places = scale + 3 + finer;
+
+        let name = format!("{used} of {all}, {gone} gone");
+        let given = if r.below(2) == 0 {
+            ("used", decimal(used, places))
+        } else {
+            ("remaining", decimal(all - used, places))
+        };
+        let got = metered(&[("limit", decimal(whole, scale)), given], gone as i64 * 18);
+
+        let at_least = |tenths: i128| used * 1_000 >= all * tenths;
+        let level_is = match () {
+            () if at_least(945) => Level::Crimson,
+            () if at_least(800) => Level::Red,
+            () if at_least(500) => Level::Amber,
+            () => Level::Green,
+        };
+        assert_eq!(level(&got, "five_hour"), Some(level_is), "{name}");
+        assert_eq!(got.blocker.is_some(), at_least(995), "{name}");
+        // (used / all - gone / 1000) against a tenth
+        let ahead_by = used * 1_000 - all * gone;
+        let pace = match () {
+            () if gone < 10 || at_least(995) => None,
+            () if ahead_by > all * 100 => Some(Verdict::Ahead),
+            () if ahead_by < -all * 100 => Some(Verdict::Spare),
+            () => Some(Verdict::OnPace),
+        };
+        assert_eq!(verdict(&got, "five_hour"), pace, "{name}");
+        full += i32::from(at_least(995));
+        on_edge += i32::from(pace.is_some() && ahead_by.abs() == all * 100);
+    }
+    assert!(
+        full > 1_000 && on_edge > 1_000,
+        "{full} full, {on_edge} on the edge"
+    );
+}
+
+/// The numbers a record can hold at their largest and finest: nothing overflows.
+#[test]
+fn the_largest_and_the_finest_numbers_are_compared() {
+    // 38 digits, thirty of them after the point
+    let half = "50000000.000000000000000000000000000000";
+    let more = "50000000.000000000000000000000000000001";
+    let tiny = "0.000000000000000000000000000001";
+    let huge = "99999999999999999999999999999999999999";
+    for (quantities, level_is, full) in [
+        (
+            [("limit", "10000000000"), ("remaining", half)],
+            Level::Crimson,
+            true,
+        ),
+        (
+            [("limit", "10000000000"), ("remaining", more)],
+            Level::Crimson,
+            false,
+        ),
+        (
+            [("limit", "100000000"), ("remaining", half)],
+            Level::Amber,
+            false,
+        ),
+        (
+            [("limit", "100000000"), ("remaining", more)],
+            Level::Green,
+            false,
+        ),
+        (
+            [("limit", "100000000"), ("used", more)],
+            Level::Amber,
+            false,
+        ),
+        ([("limit", huge), ("used", tiny)], Level::Green, false),
+        ([("limit", tiny), ("used", huge)], Level::Crimson, true),
+        ([("limit", huge), ("remaining", tiny)], Level::Crimson, true),
+        ([("limit", tiny), ("remaining", huge)], Level::Green, false),
+        ([("limit", huge), ("used", huge)], Level::Crimson, true),
+        ([("limit", tiny), ("used", tiny)], Level::Crimson, true),
+    ] {
+        let given = quantities.map(|(k, v)| (k, v.to_string()));
+        let got = metered(&given, 2 * HOUR);
+        assert_eq!(level(&got, "five_hour"), Some(level_is), "{quantities:?}");
+        assert_eq!(got.blocker.is_some(), full, "{quantities:?}");
+        let w = &got.snapshot.unwrap().windows[0].window;
+        assert!(w.percent_used().is_some_and(|p| p.is_finite() && p >= 0.0));
+    }
+}
+
+/// A reset counts to the nanosecond: a moment too short for a float in seconds is still before it,
+/// and of two resets that far apart one is the later.
+#[test]
+fn a_reset_is_compared_to_the_nanosecond() {
+    let now = Timestamp::from_secs(NOW).unwrap();
+    // `nanos` after NOW
+    let after = |nanos: u32| {
+        let secs = at(NOW);
+        Timestamp::parse(&format!("{}.{nanos:09}Z", secs.trim_end_matches('Z'))).unwrap()
+    };
+    let full = |id: &str, resets: Timestamp| {
+        let mut w = limit(id, "100", NOW + 1, NOW - 1);
+        w["resetsAt"] = json!(resets.to_string());
+        w
+    };
+    assert_eq!(
+        after(50).epoch(),
+        now.epoch(),
+        "a float cannot tell them apart"
+    );
+
+    let five = [full("five_hour", after(50))];
+    let before = select(&five, now, MAX_AGE);
+    let b = before.blocker.as_ref().expect("fifty nanoseconds to go");
+    assert_eq!((b.resets_at, b.also), (Some(after(50)), None));
+    let gone = before.snapshot.unwrap().windows[0].pace.unwrap().elapsed();
+    assert!(gone < 100.0, "{gone}");
+    assert!(select(&five, after(49), MAX_AGE).blocker.is_some());
+    for over in [50, 51] {
+        let got = select(&five, after(over), MAX_AGE);
+        assert_eq!((got.snapshot, got.blocker), (None, None), "{over}");
+    }
+
+    for (five, week, first) in [
+        (51, 50, "five_hour"),
+        (50, 51, "weekly"),
+        (50, 50, "weekly"),
+    ] {
+        let both = [full("five_hour", after(five)), full("weekly", after(week))];
+        let b = select(&both, now, MAX_AGE).blocker.unwrap();
+        assert_eq!(b.resets_at, Some(after(five.max(week))));
+        assert_eq!(b.to_value()["window"], first, "{five} and {week}");
+        assert!(b.also.is_some());
     }
 }
 

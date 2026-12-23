@@ -29,9 +29,13 @@ always an input (seconds since 1970, `f64`). It builds natively and for
   Claude Code's that arrives later does not undo the provider's own figure. All writers must agree
   on it: a cadence is part of what makes two observations the same meter.
 - **One rule per verdict.** `limits::level`, `pace::elapsed` and `pace::verdict` port cl_kit's
-  `Level` and `Pace` with their thresholds, and `v2::verdict` only says which numbers of a v2 meter
-  they are given. Which of two full limits holds a seat back is `limits::blocker`'s rule, the one
-  the reader's profiles use.
+  `Level` and `Pace` with their thresholds. `v2::verdict` has the same thresholds from the same
+  place (`limits::level_by`, `pace::verdict_by`), and only says how a v2 meter stands against each.
+  Which of two full limits holds a seat back is `limits::blocker`'s rule, the one the reader's
+  profiles use.
+- **A v2 meter is compared exactly.** Its share and its period are whole-number ratios, multiplied
+  out in 384 bits, so no limit, scale or fraction of a second moves a threshold. `percent_used` and
+  `pace.elapsed` are floats to show. Nothing is decided from them.
 - **A colour is about fullness alone.** A provider's refusal below 100 percent is the `blocker`'s to
   say and does not change a `level`.
 - **An old full limit still stops the seat** (`FullMode::Display`: dated, its reset ahead), and the

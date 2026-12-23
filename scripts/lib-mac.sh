@@ -12,20 +12,26 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
 case "$target_dir" in /*) ;; *) target_dir="$root/$target_dir" ;; esac
 
-# Build paths do not belong in what ships (panic messages carry file names): the repository, the
-# target folder, cargo's registry, rustup's toolchain and, for anything else, the home folder are
-# rewritten to fixed names. rustc takes the last of the rules that fit a path, so the home folder's
-# comes first. Exports RUSTFLAGS, and CFLAGS for C that a dependency compiles (ring's, in the
-# `http` build): __FILE__ in its objects would carry the registry path of the building machine.
+# Build paths do not belong in what ships (panic messages carry file names): the repository (also
+# by its real path, when $root goes through a link), the target folder when it is outside, cargo's
+# registry, rustup's toolchain and, for anything else, the home folder are rewritten to fixed names.
+# Sets build_paths, each as `path=fixed name`: what a build rewrites is what a file is searched for.
+# rustc takes the last of the rules that fit a path, so the home folder's comes first.
+set_build_paths() {
+    local cargo_home="${CARGO_HOME:-$HOME/.cargo}" rustup_home="${RUSTUP_HOME:-$HOME/.rustup}" real
+    real="$(cd "$root" && pwd -P)" || die "the repository's folder could not be read"
+    build_paths=("$HOME=/home" "$cargo_home=/cargo" "$rustup_home=/rustup" "$root=/agent-usage")
+    if [ "$real" != "$root" ]; then build_paths+=("$real=/agent-usage"); fi
+    case "$target_dir" in "$root"/*) ;; *) build_paths+=("$target_dir=/target") ;; esac
+}
+
+# Exports RUSTFLAGS with the build paths rewritten, and CFLAGS for C that a dependency compiles
+# (ring's, in the `http` build): __FILE__ in its objects would carry the registry path of the
+# building machine.
 remap_build_paths() {
-    local cargo_home="${CARGO_HOME:-$HOME/.cargo}" rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
-    local rules=("$HOME=/home" "$cargo_home=/cargo" "$rustup_home=/rustup" "$root=/agent-usage")
-    local real
-    real="$(cd "$root" && pwd -P)"
-    if [ "$real" != "$root" ]; then rules+=("$real=/agent-usage"); fi
-    case "$target_dir" in "$root"/*) ;; *) rules+=("$target_dir=/target") ;; esac
     local rule rust="${RUSTFLAGS:-}" c="${CFLAGS_aarch64_apple_darwin:-}"
-    for rule in "${rules[@]}"; do
+    set_build_paths
+    for rule in "${build_paths[@]}"; do
         case "$rule" in *" "*) die "a build path has a space in it, which RUSTFLAGS cannot carry" ;; esac
         rust="$rust --remap-path-prefix=$rule"
         c="$c -ffile-prefix-map=$rule"
@@ -44,12 +50,13 @@ refuse_direct_read() {
     fi
 }
 
-# No path of the building machine in $1: neither this home folder nor anyone's.
+# No path of the building machine in $1: none that a build rewrites, and no one's home folder.
 refuse_machine_paths() {
     local text needle
     text="$(strings -a "$1")" || die "strings could not read ${1##*/}"
     [ -n "$text" ] || die "strings found nothing in ${1##*/}"
-    for needle in "$HOME" "$root" "/Users/"; do
+    set_build_paths
+    for needle in "${build_paths[@]%=*}" "/Users/"; do
         if [ "${#needle}" -gt 1 ] && grep -F -- "$needle" <<<"$text" >/dev/null; then
             echo "$me: ${1##*/} holds a path of a machine ($needle):" >&2
             grep -F -- "$needle" <<<"$text" | sort -u | head -5 >&2
@@ -72,6 +79,27 @@ require_mac_target() {
         die "${1##*/} still holds debug sections"
     fi
     echo "${1##*/}: arm64, minos $minos"
+}
+
+# The command in $1 reads no credential and makes no request of its own: no Security.framework
+# symbol, no words of a direct read, and no library but the system's three.
+refuse_command_direct_read() {
+    local name="${1##*/}" symbols text libraries
+    symbols="$(nm -u "$1")" || die "nm could not read $name"
+    grep -q _posix_spawn <<<"$symbols" || die "nm did not find what $name calls"
+    if grep -E '_Sec[A-Z]|SecItem|SecKeychain' <<<"$symbols" >&2; then
+        die "$name references Security.framework"
+    fi
+    text="$(strings -a "$1")" || die "strings could not read $name"
+    grep -qF 'nuf-ai-usage' <<<"$text" || die "strings did not find the command's own name in $name"
+    if grep -E '/usr/bin/security|/api/oauth/|SecItem|SecKeychain' <<<"$text" >&2; then
+        die "$name holds words of a direct read"
+    fi
+    libraries="$(otool -L "$1" | sed 1d | awk '{print $1}')" || die "otool could not read $name"
+    if grep -vE '^/usr/lib/(libSystem\.B|libresolv\.9|libiconv\.2)\.dylib$' <<<"$libraries" >&2; then
+        die "$name needs more than the system's own libraries"
+    fi
+    echo "$name: no Security.framework, no direct read, the system's libraries alone"
 }
 
 # nm on $1 with the other arguments, on standard output. `--no-llvm-bc`, where nm has it, reads

@@ -134,6 +134,12 @@ impl Timestamp {
             whole
         }
     }
+
+    /// Nanoseconds from `earlier` to this instant, exactly (negative when it is later).
+    pub fn nanos_since(self, earlier: Timestamp) -> i128 {
+        i128::from(self.secs - earlier.secs) * 1_000_000_000 + i128::from(self.nanos)
+            - i128::from(earlier.nanos)
+    }
 }
 
 /// Two writings of one instant are equal, whatever their precision.
@@ -245,5 +251,17 @@ mod tests {
         assert_eq!(t("2026-12-23T09:00:02.100Z").secs_since(a), 1);
         assert_eq!(t("2026-12-23T09:00:02.900Z").secs_since(a), 2);
         assert_eq!(a.secs_since(t("2026-12-23T09:00:02.100Z")), -2);
+    }
+
+    #[test]
+    fn nanoseconds_between_two_instants_are_exact() {
+        let t = |s| Timestamp::parse(s).unwrap();
+        let a = t("2026-12-23T09:00:00.999999950Z");
+        assert_eq!(t("2026-12-23T09:00:01Z").nanos_since(a), 50);
+        assert_eq!(a.nanos_since(t("2026-12-23T09:00:01Z")), -50);
+        assert_eq!(
+            t("9999-12-31T23:59:59.999999999Z").nanos_since(t("0001-01-01T00:00:00Z")),
+            315_537_897_599_999_999_999
+        );
     }
 }

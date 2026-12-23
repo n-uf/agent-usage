@@ -157,6 +157,40 @@ impl Decimal {
         self.to_string().parse().unwrap_or(f64::NAN)
     }
 
+    /// How `self / whole` stands against `num / den`, exactly, whatever the scales and however
+    /// large the numbers. `whole` and `den` are above zero.
+    pub(crate) fn cmp_ratio(self, whole: Decimal, num: i128, den: u128) -> Ordering {
+        let sign = self.mantissa.signum();
+        if sign != num.signum() {
+            return sign.cmp(&num.signum());
+        }
+        // both sides times both denominators and both powers of ten
+        let mine = product([self.mantissa.unsigned_abs(), ten_to(whole.scale), den]);
+        let theirs = product([
+            num.unsigned_abs(),
+            ten_to(self.scale),
+            whole.mantissa.unsigned_abs(),
+        ]);
+        let by_size = mine.iter().rev().cmp(theirs.iter().rev());
+        if sign < 0 {
+            by_size.reverse()
+        } else {
+            by_size
+        }
+    }
+
+    /// `self` as a percent of `whole`, which is above zero: the nearest `f64` while both have a
+    /// usual number of digits. For output only: a threshold is [`Decimal::cmp_ratio`]'s.
+    pub(crate) fn percent_of(self, whole: Decimal) -> f64 {
+        let exact = || {
+            let (a, b) = self.aligned_at(whole, self.scale.max(whole.scale))?;
+            let hundredfold = u128::try_from(a).ok()?.checked_mul(100)?;
+            let b = u128::try_from(b).ok().filter(|b| *b < 1 << 73)?;
+            Some(nearest_ratio(hundredfold, b))
+        };
+        exact().unwrap_or_else(|| self.to_f64() * 100.0 / whole.to_f64())
+    }
+
     fn aligned_at(self, other: Decimal, scale: u32) -> Option<(i128, i128)> {
         let up = |d: Decimal| d.mantissa.checked_mul(10i128.checked_pow(scale - d.scale)?);
         Some((up(self)?, up(other)?))
@@ -194,6 +228,44 @@ impl Decimal {
         // (a milli is below what a value of that size can tell apart)
         self > other
     }
+}
+
+/// 10^`scale`, for a decimal's scale: 10^[`MAX_SCALE`] fits.
+fn ten_to(scale: u32) -> u128 {
+    10u128.pow(scale)
+}
+
+/// The whole product of three numbers, the lowest 64 bits first. 3 x 128 bits: nothing is lost.
+fn product(factors: [u128; 3]) -> [u64; 6] {
+    let mut out = [1, 0, 0, 0, 0, 0];
+    for factor in factors {
+        let mut next = [0u64; 6];
+        for (i, half) in [factor as u64, (factor >> 64) as u64].iter().enumerate() {
+            let mut carry = 0u128;
+            for j in 0..out.len() - i {
+                // at most (2^64 - 1)^2 + 2 (2^64 - 1), which is 2^128 - 1
+                let sum = u128::from(out[j]) * u128::from(*half) + u128::from(next[i + j]) + carry;
+                next[i + j] = sum as u64;
+                carry = sum >> 64;
+            }
+        }
+        out = next;
+    }
+    out
+}
+
+/// `n / d` as the nearest `f64`, for a `d` from 1 to 2^73 (close to it for a larger one). A larger
+/// `n` never gives a smaller number.
+pub(crate) fn nearest_ratio(n: u128, d: u128) -> f64 {
+    if n == 0 {
+        return 0.0;
+    }
+    // the quotient with 55 bits or more, the last one set when something is left over: enough for
+    // the one rounding, `as f64`, to go the right way. Dividing by a power of two rounds nothing.
+    let up = n.leading_zeros();
+    let shifted = n << up;
+    let quotient = (shifted / d) | u128::from(shifted % d != 0);
+    quotient as f64 / (1u128 << up) as f64
 }
 
 impl PartialEq for Decimal {
@@ -419,6 +491,81 @@ mod tests {
         assert!(d("1")
             .checked_sub(Decimal::new(i128::MIN, 0).unwrap())
             .is_none());
+    }
+
+    #[test]
+    fn a_product_keeps_every_bit() {
+        assert_eq!(product([0, u128::MAX, u128::MAX]), [0; 6]);
+        assert_eq!(product([6, 7, 1]), [42, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            product([1 << 64, 1 << 64, 1 << 127]),
+            [0, 0, 0, 1 << 63, 0, 0]
+        );
+        // (2^128 - 1)^3 = 2^384 - 3 * 2^256 + 3 * 2^128 - 1
+        let max = u64::MAX;
+        assert_eq!(product([u128::MAX; 3]), [max, max, 2, 0, max - 2, max]);
+    }
+
+    #[test]
+    fn a_ratio_is_compared_exactly_at_any_size() {
+        use Ordering::{Equal, Greater, Less};
+        let d = |s| Decimal::parse(s).unwrap();
+        for (part, whole, num, den, want) in [
+            ("9.95", "10", 995, 1000, Equal),
+            ("9.950", "10.0", 199, 200, Equal),
+            ("0.199", "0.2", 995, 1000, Equal),
+            ("99.4999999999999999", "100", 995, 1000, Less),
+            ("99.5000000000000001", "100", 995, 1000, Greater),
+            ("0", "3", 0, 7, Equal),
+            ("0", "3", -1, 7, Greater),
+            ("-1", "3", 0, 7, Less),
+            ("-1", "3", -1, 3, Equal),
+            ("-1", "3", -1, 4, Less),
+            ("-1", "3", -1, 2, Greater),
+        ] {
+            assert_eq!(
+                d(part).cmp_ratio(d(whole), num, den),
+                want,
+                "{part}/{whole}"
+            );
+        }
+        // the ends of what a decimal and a ratio hold
+        let (big, small) = (Decimal::new(i128::MAX, 0), Decimal::new(1, MAX_SCALE));
+        let (big, small) = (big.unwrap(), small.unwrap());
+        assert_eq!(big.cmp_ratio(small, i128::MAX, 1), Greater);
+        assert_eq!(small.cmp_ratio(big, 1, u128::MAX), Less);
+        assert_eq!(big.cmp_ratio(big, i128::MAX, i128::MAX as u128), Equal);
+        assert_eq!(
+            big.cmp_ratio(big, i128::MAX, i128::MAX as u128 + 1),
+            Greater
+        );
+        let least = Decimal::new(i128::MIN, 0).unwrap();
+        assert_eq!(least.cmp_ratio(big, -1, 1), Less);
+        assert_eq!(least.cmp_ratio(big, i128::MIN, 1), Greater);
+    }
+
+    #[test]
+    fn a_ratio_and_a_percent_are_the_nearest_float() {
+        for (n, d, want) in [
+            (0, 3, 0.0),
+            (1, 3, 1.0 / 3.0),
+            (4_286, 100, 42.86),
+            (995, 10, 99.5),
+            // halfway between two floats, to the even one, and just past halfway
+            ((1 << 53) + 1, 1, 9_007_199_254_740_992.0),
+            ((1 << 54) + 3, 2, 9_007_199_254_740_994.0),
+            (u128::MAX, 1, 2f64.powi(128)),
+        ] {
+            assert_eq!(nearest_ratio(n, d), want, "{n}/{d}");
+        }
+        let d = |s| Decimal::parse(s).unwrap();
+        assert_eq!(d("9.95").percent_of(d("10")), 99.5);
+        assert_eq!(d("0.199").percent_of(d("0.2")), 99.5);
+        assert_eq!(d("2.30").percent_of(d("10")), 23.0);
+        assert_eq!(d("1").percent_of(d("3")), 100.0 / 3.0);
+        assert_eq!(d("-1").percent_of(d("4")), -25.0);
+        let big = Decimal::new(i128::MAX, 0).unwrap();
+        assert_eq!(big.percent_of(big), 100.0);
     }
 
     #[test]
