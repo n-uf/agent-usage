@@ -19,6 +19,7 @@ all of them.
 | `agent-usage-model` | built (stage 1) | The pure model: types, parsing of replies, identity and seat counting, stale / full / pace verdicts, the reader's timing state machine, the Claude status page. |
 | `agent-usage-collect` | built (stage 2) | The machine side: the Claude usage and profile requests over a `Transport` (default `ureq` + rustls/ring), the `claude` CLI fallback, a secret-free shared cache with an OS file lock, and a `Driver` that runs the model's reader state machine. The token comes from the host through `Credentials`; nothing here reads one. |
 | `agent-usage-ffi` | built (stage 2) | A C ABI static library (`libagent_usage.a`, `agent_usage.h`, a module map) so the Swift app can call the Rust core: `au_eval`, the reader as a handle (`au_reader_*`), the collector calls, and a host with a credential callback and a network callback. |
+| `nuf-ai-usage` | built | A command over the collector for scripts and workers: the limits of the products on this machine as JSON, in the foreground, without a token. |
 
 ## The one rule: the model never does I/O
 
@@ -107,6 +108,27 @@ folder: each writes records under a root of its own and is told which peers' roo
 
 From Rust these are `agent_usage_collect::reader_v2` and `providers`, and the selection alone is
 `agent_usage_model::v2::select_peek`.
+
+### From a script
+
+```sh
+cargo build --release -p nuf-ai-usage      # target/release/nuf-ai-usage
+
+nuf-ai-usage discover --json               # which products there are, from files alone
+nuf-ai-usage read --json                   # what is known now: starts nothing
+nuf-ai-usage read --json --wait            # asks for what is older than --max-age (300 s)
+nuf-ai-usage read --json --wait --config-dir ~/.claude-work --timeout 20
+```
+
+The answer is `{"outputVersion": 1, "asOf": ..., "results": [...]}` with one result
+(`contract/v2/result.schema.json`) per seat and product, those with nothing to show included. The
+exit code is 0 for any well-formed answer, 64 for a wrong command line, 70 when the command itself
+failed, and 128 plus the signal when it was stopped; a signal takes the running child with it.
+
+It looks in the user's own home, whatever `$HOME` says, and needs nothing on `PATH`. Without
+`--owner-root` it keeps its readings in a private temporary folder, and it looks at another
+program's only where `--peer-root` says. Its results hold no name, address or path; `discover`
+names folders, which may be private.
 
 ## Running the tests
 

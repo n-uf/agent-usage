@@ -499,6 +499,21 @@ tested without a C compiler) or the model.
   A handle's calls are serialised; its state can be kept as text and restored.
   (`agent_usage_collect::Driver` is the same loop run for a Rust host, with the I/O done.)
 
+## `nuf-ai-usage`
+
+A thin command over `reader_v2` and `wire_v2`, for callers that are no app. `unsafe` is forbidden in
+it, and it is built without `http`: it has no token and makes no request of its own.
+
+- **Cached only unless told to wait.** `read` without a mode starts nothing.
+- **One deadline.** `--timeout` covers every seat, the wait for another program and the asks
+  together. Stopping a program that ignores its input takes up to two graces (3 s) more.
+- **No answer is an answer.** The exit code is about the command. What a source said is in `checks`.
+- **Signals.** A handler in the collector's `process` kills the running child's group, the run ends
+  and tidies up, and the command exits with 128 and the signal. Only the command installs it; a
+  library in someone's app never touches the app's signals.
+- **Unverified readings** (no ids in the folder, or labels that fit two folders) are printed with a
+  null `seatKey` and kept nowhere.
+
 ## Judgement calls (stage 2)
 
 - **The fallback sends `initialize` as well as `get_usage`** (cl_kit's `ClaudeAsk`; cl_audit's
