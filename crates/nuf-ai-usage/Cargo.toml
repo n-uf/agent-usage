@@ -1,0 +1,26 @@
+[package]
+name = "nuf-ai-usage"
+description = "Reads AI subscription usage limits as JSON: bounded, tokenless, in the foreground."
+version.workspace = true
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license-file = "../../LICENSE"
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["consumer-providers"]
+provider-claude = ["agent-usage-collect/provider-claude"]
+provider-codex = ["agent-usage-collect/provider-codex"]
+provider-antigravity = ["agent-usage-collect/provider-antigravity"]
+consumer-providers = ["provider-claude", "provider-codex", "provider-antigravity"]
+
+[dependencies]
+agent-usage-model = { path = "../agent-usage-model" }
+# no `http`: the command makes no request of its own, and has no token to make one with
+agent-usage-collect = { path = "../agent-usage-collect", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

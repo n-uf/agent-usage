@@ -4,6 +4,7 @@ members = [
     "crates/agent-usage-model",
     "crates/agent-usage-collect",
     "crates/agent-usage-ffi",
+    "crates/nuf-ai-usage",
 ]
 
 [workspace.package]
