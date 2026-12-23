@@ -1,5 +1,5 @@
-/* The smallest host there is: one folder of its own, and a measurement it already has. No peer,
- * no provider asked, no credential, no network, no environment. It publishes the measurement,
+/* The smallest host there is: one folder of its own, and a measurement it already has. No
+ * provider asked, no credential, no network, no environment. It publishes the measurement,
  * reads the selection back, and gets what contract/v2 says it must.
  *
  *   smoke_minimal <an empty folder of this user's>
@@ -66,8 +66,24 @@ int main(int argc, char **argv) {
     r = au_v2_peek(request);
     check(has(r, "\"remaining\":\"38\"") && has(r, "\"ageSeconds\":180") && has(r, "\"freshness\":\"fresh\""),
           "it is read back with its age", r);
+    /* six days and three minutes of the week are gone, and 62 percent of the limit */
+    check(has(r, "\"level\":\"amber\"") && has(r, "\"verdict\":\"spare\"") && has(r, "\"blocker\":null"),
+          "and with what it means", r);
     printf("%s\n", r);
     au_free(r);
+
+    /* as a peer's, the seat is listed; the lock of its refresh has one path */
+    snprintf(request, sizeof request, "{\"now\": " NOW ", \"peerRoots\": [\"%s\"]}", root);
+    r = au_v2_list_peer_seats(request);
+    check(has(r, "\"seatKey\":\"" SEAT "\"") && has(r, "\"ageSeconds\":180"), "a peer's seat", r);
+    au_free(r);
+    r = au_v2_lock_path("{\"seatKey\": \"" SEAT "\", \"product\": \"claude\"}");
+    check(has(r, "/n-uf-au/v2/locks/anthropic.s-9de432187002a1d3.claude.lock\""), "the lock's path", r);
+    au_free(r);
+
+    /* once more as the reader of its own record, for the refresh below */
+    snprintf(request, sizeof request,
+             "{\"now\": " NOW ", \"ownerRoot\": \"%s\", \"seatKey\": \"" SEAT "\", \"product\": \"claude\"}", root);
 
     /* there is no source, and none is needed */
     r = au_v2_refresh(request);

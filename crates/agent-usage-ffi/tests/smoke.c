@@ -1,12 +1,12 @@
-/* Smoke test of libagent_usage.a from C: version, one contract case, the credential
- * callback, the host's transport callback (canned replies, no network), and the error object
- * for a bad call. */
+/* Smoke test of the direct read (agent_usage_direct.h, the consumer library) from C: version, one
+ * contract case, the credential callback, the host's transport callback (canned replies, no
+ * network), and the error object for a bad call. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "agent_usage.h"
+#include "agent_usage_direct.h"
 
 static int failures = 0;
 

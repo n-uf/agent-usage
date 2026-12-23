@@ -1,4 +1,5 @@
 //! Every outcome class of the Claude client, with a fake transport: no network.
+#![cfg(feature = "direct-read")]
 
 mod common;
 

@@ -18,7 +18,7 @@ all of them.
 | --- | --- | --- |
 | `agent-usage-model` | built (stage 1) | The pure model: types, parsing of replies, identity and seat counting, stale / full / pace verdicts, the reader's timing state machine, the Claude status page. |
 | `agent-usage-collect` | built (stage 2) | The machine side: the Claude usage and profile requests over a `Transport` (default `ureq` + rustls/ring), the `claude` CLI fallback, a secret-free shared cache with an OS file lock, and a `Driver` that runs the model's reader state machine. The token comes from the host through `Credentials`; nothing here reads one. |
-| `agent-usage-ffi` | built (stage 2) | A C ABI static library (`libagent_usage.a`, `agent_usage.h`, a module map) so the Swift app can call the Rust core: `au_eval`, the reader as a handle (`au_reader_*`), the collector calls, and a host with a credential callback and a network callback. |
+| `agent-usage-ffi` | built (stage 2) | A C ABI static library (`libagent_usage.a`, its headers, a module map) so that a Swift app can call the Rust core. `agent_usage.h` is the exchange between programs, without a token. `agent_usage_direct.h`, in the consumer library only, adds `au_eval`, the reader as a handle (`au_reader_*`), the direct read, and a host with a credential callback and a network callback. |
 | `nuf-ai-usage` | built | A command over the collector for scripts and workers: the limits of the products on this machine as JSON, in the foreground, without a token. |
 
 ## The one rule: the model never does I/O
@@ -40,6 +40,10 @@ The token is held in memory as a `Secret` (no `Display`, a `Debug` that shows no
 on drop) while the reader's sign-in is kept, is never written to a file, a log or the cache,
 and is in no result. `scripts/build-mac.sh` fails the build if the static library references a
 Security symbol.
+
+A program that needs no token need not trust that: everything that takes one is behind the Cargo
+feature `direct-read`. The minimal library and `nuf-ai-usage` are built without it and hold none of
+that code, which `scripts/gate-mac.sh` and `scripts/check-minimal.sh` check.
 
 Money is never a float inside the model: credits and extra spend are exact decimals, and an
 unknown amount is "unknown", not zero. (The contract's JSON shows money as numbers; `eval`
@@ -82,7 +86,7 @@ From C or Swift, `au_claude_read(request_json, host)` does the same. The host (a
 gives two callbacks: one for the token and one for the network, so the app's own `URLSession`
 makes the request (system proxies, PAC files and the user's certificate authorities apply) and
 this library links no TLS stack. `au_claude_ask` is the `claude` fallback; see
-[`crates/agent-usage-ffi/include/agent_usage.h`](crates/agent-usage-ffi/include/agent_usage.h)
+[`crates/agent-usage-ffi/include/agent_usage_direct.h`](crates/agent-usage-ffi/include/agent_usage_direct.h)
 and the `URLSession` example in `crates/agent-usage-ffi/tests/smoke.swift`.
 
 A read request always carries `now` (the host's clock; the call's own time moves on from it):
@@ -100,11 +104,13 @@ folder: each writes records under a root of its own and is told which peers' roo
 
 | From C or Swift | What it does |
 | --- | --- |
-| `au_v2_peek` | what is known now, from files alone |
+| `au_v2_peek` | what is known now, from files alone, and what it means: `level`, `pace`, `blocker` |
+| `au_v2_list_peer_seats` | the verified seats that other programs have readings of |
 | `au_v2_observe` | publishes a measurement the app already has |
 | `au_v2_refresh` | asks one source, once among all of the user's programs, or uses what another just found |
 | `au_v2_seat_key`, `au_claude_folder_identity` | whose limits: an opaque key, never an address or a name |
 | `au_providers`, `au_discover` | what this build can read, and what of it is on this machine |
+| `au_v2_lock_path` | the file a refresh locks, for a program that must keep one out |
 
 From Rust these are `agent_usage_collect::reader_v2` and `providers`, and the selection alone is
 `agent_usage_model::v2::select_peek`.
@@ -154,27 +160,27 @@ no real credentials and no real `claude` are used.
 ## The macOS static library
 
 ```sh
-scripts/build-mac.sh   # dist/mac/{libagent_usage.a,agent_usage.h,module.modulemap}
-scripts/smoke.sh       # links it from C and from Swift (import AgentUsage)
-
-# one variant, in a folder of its own
+# one variant, in a folder of its own; smoke.sh links it from C and from Swift (import AgentUsage)
 AGENT_USAGE_VARIANT=minimal scripts/build-mac.sh && DIST_DIR=dist/mac-minimal scripts/smoke.sh
 AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh && DIST_DIR=dist/mac-consumer scripts/smoke.sh
+
+scripts/build-cli-mac.sh   # the command as it is released: dist/cli/nuf-ai-usage
 ```
 
-| Variant | Folder | Providers | `subscription.resolve` |
-| --- | --- | --- | --- |
-| `minimal` | `dist/mac-minimal/` | Claude | no |
-| `consumer` | `dist/mac-consumer/` | Claude, Codex, Antigravity | yes |
-| none given | `dist/mac/` | as `consumer` | yes |
+| Variant | Folder | Headers | Providers | Direct read, `au_eval` |
+| --- | --- | --- | --- | --- |
+| `minimal` | `dist/mac-minimal/` | `agent_usage.h` | Claude | no |
+| `consumer` | `dist/mac-consumer/` | that and `agent_usage_direct.h` | Claude, Codex, Antigravity | yes, with `subscription.resolve` |
+| none given | `dist/mac/` | as `consumer` | as `consumer` | yes |
 
-Every variant exports every function of the header. Debugging symbols, the standard library's
-above all, are stripped, and the same source and toolchain give the same bytes.
+A library exports exactly the functions its headers declare. Debugging symbols, the standard
+library's above all, are stripped, and the same source and toolchain give the same bytes.
 
 `build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0` **without**
-the `http` feature (no TLS stack; the host supplies the network), checks that the library has
-no Security.framework symbol and no build-machine path, and prints the sha256 of the three
-files. Build paths are remapped (for Rust and for the C a dependency compiles), so the library
+the `http` feature (no TLS stack; the host supplies the network). It checks that the library has
+no Security.framework symbol, that a minimal one has nothing of a direct read
+(`scripts/gate-mac.sh`), and that no path of the building machine is in it, and prints the sha256 of
+each file. [`docs/release.md`](docs/release.md) has the names a release publishes them under. Build paths are remapped (for Rust and for the C a dependency compiles), so the library
 holds no build path and does not depend on where it was built. Each file takes its place by a
 rename after every check has passed, so an app may link while it is rebuilt. This is
 what cl_audit vendors. Link with `-lresolv` (and libSystem, as always); no framework is needed.
@@ -198,6 +204,7 @@ fixtures for an implementation in any language.
 [`docs/design.md`](docs/design.md): module map, the two `eval` surfaces, the collector, the
 shared cache, the C ABI, where each Swift file went, and the decisions made.
 [`docs/model.md`](docs/model.md): the model crate's API and judgement calls.
+[`docs/release.md`](docs/release.md): what a release publishes and how it is made.
 
 ## Licence
 

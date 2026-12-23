@@ -17,18 +17,27 @@ name = "agent_usage"
 crate-type = ["staticlib"]
 
 [features]
-default = ["provider-claude"]
+# A plain `cargo build` or `cargo test` has the whole ABI. What ships is one of the two variants
+# below, always with --no-default-features (scripts/build-mac.sh).
+default = ["provider-claude", "direct-read"]
+# The two libraries that ship. `minimal` has the calls of include/agent_usage.h alone: it holds
+# no code that takes a token or makes a request. `consumer` also has agent_usage_direct.h's.
+minimal = ["provider-claude"]
+consumer = ["consumer-providers", "subscriptions", "direct-read"]
+# The calls of include/agent_usage_direct.h: au_eval, au_reader_*, the credential and network
+# callbacks, and au_claude_read, au_claude_ask, au_cache_read, au_find_claude.
+direct-read = ["agent-usage-collect/direct-read"]
 # The products au_v2_refresh() can read. A minimal library has Claude alone.
 provider-claude = ["agent-usage-collect/provider-claude"]
 provider-codex = ["agent-usage-collect/provider-codex"]
 provider-antigravity = ["agent-usage-collect/provider-antigravity"]
 consumer-providers = ["provider-claude", "provider-codex", "provider-antigravity"]
-# "subscription.resolve" in au_eval().
+# "subscription.resolve" in au_eval() (so it adds nothing without direct-read).
 subscriptions = ["agent-usage-model/subscriptions"]
 # The collector's own HTTP transport (`ureq` over rustls with ring and bundled roots), used when
 # a call is given no `AuHost.http`. OFF in the macOS library: its host supplies the network (so
 # system proxies, PAC and the user's certificate authorities apply), and no TLS stack ships.
-http = ["agent-usage-collect/http"]
+http = ["direct-read", "agent-usage-collect/http"]
 
 [dependencies]
 agent-usage-model = { path = "../agent-usage-model" }
@@ -38,5 +47,5 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [lints.rust]
 # The C ABI is unsafe by nature: raw pointers in, raw pointers out. Every `unsafe` is in
-# src/lib.rs and documented in include/agent_usage.h.
+# src/lib.rs (include/agent_usage.h) or src/direct.rs (include/agent_usage_direct.h).
 unsafe_code = "deny"

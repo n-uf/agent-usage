@@ -1,4 +1,5 @@
-//! The JSON calls behind the C ABI, with fakes.
+//! The direct-read JSON calls behind the C ABI, with fakes.
+#![cfg(feature = "direct-read")]
 
 mod common;
 
