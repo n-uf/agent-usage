@@ -15,7 +15,7 @@ always an input (seconds since 1970, `f64`). It builds natively and for
 | `contract::eval` | the contract surface (22 ops, fixed defaults) |
 | `host::eval`, `host::ReaderHandle` | the production surface |
 | `Error` | `UnknownOp`, `BadInput`; never a silent default |
-| `v2` | the exchange contract (`contract/v2/`): seat keys, records, `select_peek`, pools |
+| `v2` | the exchange contract (`contract/v2/`): seat keys, records, `select_peek`, pools, and `v2::verdict`: level, pace and blocker of what was selected |
 | `claude::oauth_account` | the account a Claude Code folder records, and the three-point attribution of a reading |
 | `subscriptions` | what was purchased and until when. Only with the feature `subscriptions`, off by default |
 | `sha256` | the hash behind the keys |
@@ -28,6 +28,14 @@ always an input (seconds since 1970, `f64`). It builds natively and for
 - **Claude's windows are `fixed`.** Their use only accumulates until the reset, so an old answer of
   Claude Code's that arrives later does not undo the provider's own figure. All writers must agree
   on it: a cadence is part of what makes two observations the same meter.
+- **One rule per verdict.** `limits::level`, `pace::elapsed` and `pace::verdict` port cl_kit's
+  `Level` and `Pace` with their thresholds, and `v2::verdict` only says which numbers of a v2 meter
+  they are given. Which of two full limits holds a seat back is `limits::blocker`'s rule, the one
+  the reader's profiles use.
+- **A colour is about fullness alone.** A provider's refusal below 100 percent is the `blocker`'s to
+  say and does not change a `level`.
+- **An old full limit still stops the seat** (`FullMode::Display`: dated, its reset ahead), and the
+  blocker says that it is old. A host that acts by itself wants `freshness: "fresh"`.
 - **`seat_key` and `seat_key_verified`.** The first hashes what it is given, with an absent
   organization as the empty string. The second also refuses an absence the vendor does not have,
   and is the one to use before publishing.

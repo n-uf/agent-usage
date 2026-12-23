@@ -19,6 +19,7 @@
 //!    refusal.
 
 use super::seat::{SeatKey, SeatKind};
+use super::verdict::{self, Blocker, Level, WindowPace};
 use super::{
     words, Cadence, CheckOutcome, CheckV2, CreditV2, MeterState, PoolBasis, PoolRef, RecordV2,
     ThrottleScope, TimeBasis, Timestamp, WindowV2, CLOCK_SKEW_SECS, RESULT_VERSION,
@@ -97,6 +98,10 @@ pub struct WindowView {
     /// Its period's end is not known: to be shown with its date, never acted on.
     pub display_only: bool,
     pub conflict: Option<Conflict>,
+    /// How full it is.
+    pub level: Level,
+    /// How its use stands against its period, where that can be said.
+    pub pace: Option<WindowPace>,
 }
 
 impl WindowView {
@@ -110,6 +115,10 @@ impl WindowView {
         }
         if let Some(c) = self.conflict {
             m.insert("conflict".into(), json!(c.as_str()));
+        }
+        m.insert("level".into(), json!(self.level.as_str()));
+        if let Some(p) = &self.pace {
+            m.insert("pace".into(), p.to_value());
         }
         Value::Object(m)
     }
@@ -156,6 +165,8 @@ pub struct PeekResultV1 {
     /// The latest per source, in source-name order.
     pub checks: Vec<CheckV2>,
     pub refresh: RefreshDisposition,
+    /// Which of the seat's main limits stops it now, as far as is known.
+    pub blocker: Option<Blocker>,
     /// The first conflict in the snapshot.
     pub conflict: Option<Conflict>,
     /// Something in the result must not drive an automated decision. Absence of this is no
@@ -187,6 +198,10 @@ impl PeekResultV1 {
             self.checks.iter().map(CheckV2::to_value).collect(),
         );
         m.insert("refresh".into(), json!(self.refresh.as_str()));
+        m.insert(
+            "blocker".into(),
+            json!(self.blocker.as_ref().map(Blocker::to_value)),
+        );
         if let Some(c) = self.conflict {
             m.insert("conflict".into(), json!(c.as_str()));
         }
@@ -245,6 +260,7 @@ pub fn select_peek_from(
         .find_map(|w| w.conflict)
         .or_else(|| credits.iter().find_map(|c| c.conflict));
     let display_only = windows.iter().any(|w| w.display_only);
+    let blocker = verdict::blocker(&windows, as_of);
     PeekResultV1 {
         seat_key: Some(seat_key.clone()),
         product: product.to_string(),
@@ -253,6 +269,7 @@ pub fn select_peek_from(
             .then_some(SnapshotV1 { windows, credits }),
         checks: select_checks(&inputs, as_of),
         refresh: RefreshDisposition::NotRequested,
+        blocker,
         conflict,
         withhold_automation: conflict.is_some()
             || display_only
@@ -301,11 +318,14 @@ fn age(observed: Timestamp, as_of: Timestamp) -> u64 {
     u64::try_from(as_of.secs_since(observed)).unwrap_or(0)
 }
 
-fn freshness(age: u64, max_age: u64) -> Freshness {
-    if age < max_age {
-        Freshness::Fresh
-    } else {
-        Freshness::Stale
+impl Freshness {
+    /// Of a value `age` seconds old, for a caller that takes nothing `max_age` old or older.
+    pub fn of(age: u64, max_age: u64) -> Freshness {
+        if age < max_age {
+            Freshness::Fresh
+        } else {
+            Freshness::Stale
+        }
     }
 }
 
@@ -467,12 +487,15 @@ fn select_window(
     })?;
     let (chosen, conflict) = choose(&period, product);
     let age = age(chosen.observed_at, as_of);
+    let freshness = Freshness::of(age, max_age);
     Some(WindowView {
         window: chosen.clone(),
         age_seconds: age,
-        freshness: freshness(age, max_age),
+        freshness,
         display_only: !period.bounded,
         conflict,
+        level: verdict::level(chosen, freshness),
+        pace: WindowPace::of(chosen, freshness, as_of),
     })
 }
 
@@ -568,7 +591,7 @@ fn select_credits(inputs: &[PeekInput], as_of: Timestamp, max_age: u64) -> Vec<C
             Some(CreditView {
                 credit: chosen.clone(),
                 age_seconds: age,
-                freshness: freshness(age, max_age),
+                freshness: Freshness::of(age, max_age),
                 conflict: disputed.then_some(Conflict::ConflictingValues),
             })
         })

@@ -15,7 +15,9 @@ one, and nothing here changes them.
 | [`fixtures/`](fixtures) | Input and expected output for an implementation in any language. |
 
 The three versions move independently of each other and of the library's. A change of meaning
-needs a new version and, for a record, a new folder beside `v2`.
+needs a new version and, for a record, a new folder beside `v2`. A new member does not: a reader
+ignores one it does not know, and takes one that is absent as not said. (`level`, `pace` and
+`blocker` came to `resultVersion: 1` that way.)
 
 ## Whose limits: the seat key
 
@@ -58,6 +60,14 @@ A record holds no address, name, path, prompt or credential. The outcomes `no_si
 `access_denied` are about one user's machine, not about the seat: a writer files them as
 `unavailable`, so that others know the source was just tried and not why it gave nothing.
 
+**The refresh lock.** Whoever asks a provider about a seat holds an exclusive `flock` on
+`<temporary folder>/n-uf-au/v2/locks/<vendor>.<rest of the seat key>.<quota domain, else product>.lock`
+meanwhile. The temporary folder is the system's word for this user, never `$TMPDIR` or `$HOME`:
+`confstr(_CS_DARWIN_USER_TEMP_DIR)` on macOS; `$XDG_RUNTIME_DIR` on Linux when it is the user's own
+and `0700`, else `/tmp/n-uf-au-<uid>`. The three folders are `0700`, the file is `0600`, opened
+without following a link and never deleted. A program that uses the library asks it for the path
+(`au_v2_lock_path`) and does not build its own.
+
 ## Words on the wire
 
 | Member | Values |
@@ -67,6 +77,10 @@ A record holds no address, name, path, prompt or credential. The outcomes `no_si
 | `windows[].refusal` | Only while the provider refuses use: `limit_reached`, `five_hour_limit`, `weekly_limit`, `out_of_credits`, `spend_limit_reached`, `plan_not_eligible`, `other`. A reader takes another word as `other`. |
 | `checks[].failureStage` | Where asking failed: `start`, `timeout`, `parse`, `identity`, ... |
 | `conflict` (result) | `capture_regression`, `conflicting_values` |
+| `windows[].level` (result) | `none`, `green`, `amber`, `red`, `crimson` |
+| `windows[].pace.verdict` (result) | `ahead`, `on_pace`, `spare` |
+| `blocker.window`, `blocker.also` (result) | `five_hour`, `weekly` |
+| `blocker.reason` (result) | `full`, `refused` |
 
 Claude's `five_hour` (18000 s) and `weekly` (604800 s) meters, the models' own weeks included, are
 `fixed`. Every writer uses that: a cadence is part of what makes two observations one meter.
@@ -111,11 +125,45 @@ allowance from a passed reset. The order of the records never changes it.
 A program asks a provider only when no busy deadline covers that source (or the whole
 `quota_domain`), a manual refresh included.
 
+## What the selected meters mean
+
+The result says it, so that no program works it out again and two never disagree. All of it is of
+the selected windows at `asOf`. A period that is over and an observation more than five seconds
+ahead are not selected, so nothing is said of them. One at most five seconds ahead counts as made
+at `asOf`.
+
+1. **Percent used** is `used`, or `limit` less `remaining`, out of `limit`. The unit `percent` has
+   the limit 100 when none is given. A limit of zero is 100 percent used. There is none without a
+   limit or a use, with `unlimited`, or for an `inapplicable` meter.
+2. **`level`**: `green` under 50 percent, `amber` from 50, `red` from 80, `crimson` from what rounds
+   to 95 (94.5). `none` without a percent, and for a `stale` value.
+3. **`pace.elapsed`** is how much of the period has gone, in percent:
+   `(seconds - (resetsAt - asOf)) * 100 / seconds`, held between 0 and 100, for the cadences
+   `rolling` and `fixed`. There is no `pace` for a `stale` value, without a known reset, or for a
+   calendar month or a steady meter.
+4. **`pace.verdict`** compares the percent used with `elapsed`: more than 10 points over it is
+   `ahead`, more than 10 under it `spare`, else `on_pace`. It is absent without a percent, for one
+   that rounds to 100 or more, and while `elapsed` is under 1.
+5. **`blocker`** is the main limit that stops the seat: `five_hour` or `weekly` with the scope `all`,
+   either used up (`full`: the percent rounds to 100 or more) or refused by the provider
+   (`refused`). A model's or a group's own limit stops no more than that model or group and is not
+   one. When both stop the seat it is the one that resets last (an unknown reset is last, and a tie
+   is the week's), and `also` names the other. `null`: none, as far as is known.
+6. **A `stale` reading** still gives a blocker, marked `freshness: "stale"`, when its reset is known
+   and the meter accumulates (`fixed`, `calendar_month`): what was full stays full until then. Any
+   other old reading gives none.
+
+With the same reading, more use is never a lower level or a slower pace and never lifts a blocker,
+and the passing of time never brings one about.
+
 ## Fixtures
 
 - `identity.json`: `vectors`, `pairs`, `refused` (never a key), `publishing` (a key only with what
   the vendor requires), `local`, `named`, `keys` (the grammar), `bracket`.
-- `selection.json`: `cases` (every order of `inputs` gives `expected`, complete) and `pools`.
+- `selection.json`: `cases` (every order of `inputs` gives `expected`, complete but for `level`,
+  `pace` and `blocker`, which it predates) and `pools` (the same).
+- `verdicts.json`: `cases` for those three. Each is one record's `windows`, and `expected` has the
+  members `id`, `scope`, `level` and `pace` of every selected window, and `blocker`.
 - `subscription.json`: `cases` (`expected` complete, or `error`), `combined`, `legacy`.
 
 `crates/agent-usage-model/tests/v2_*.rs` and `subscriptions.rs` run all of them. Every name, id

@@ -6,6 +6,7 @@
 //! - [`seat`]: the opaque key a record is filed under.
 //! - [`select::select_peek`]: the selection, a pure function of the records, the seat, the
 //!   product, the time and the caller's maximum age. The order of the records never matters.
+//! - [`verdict`]: what each selected meter means: its level, its pace, and what stops the seat.
 //! - [`pool`]: adding up products that share an allowance, once.
 //!
 //! Reading is lenient per entry and strict per record: an entry that is not usable is left out
@@ -16,6 +17,7 @@ pub mod pool;
 pub mod seat;
 pub mod select;
 pub mod timestamp;
+pub mod verdict;
 
 pub use crate::claude::oauth_account::{
     bracket_verify_claude, bracket_verify_claude_among, parse_claude_oauth_account,
@@ -29,6 +31,7 @@ pub use select::{
     PeekResultV1, RefreshDisposition, SnapshotV1, WindowView,
 };
 pub use timestamp::Timestamp;
+pub use verdict::{BlockReason, Blocker, Level, Verdict, WindowPace};
 
 use crate::decimal::Decimal;
 use crate::json::{self, Obj};
