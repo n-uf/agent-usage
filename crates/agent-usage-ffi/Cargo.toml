@@ -17,12 +17,14 @@ name = "agent_usage"
 crate-type = ["staticlib"]
 
 [features]
-# A plain `cargo build` or `cargo test` has the whole ABI. What ships is one of the two variants
+# A plain `cargo build` or `cargo test` has the whole ABI. What ships is one of the variants
 # below, always with --no-default-features (scripts/build-mac.sh).
 default = ["provider-claude", "direct-read"]
-# The two libraries that ship. `minimal` has the calls of include/agent_usage.h alone: it holds
-# no code that takes a token or makes a request. `consumer` also has agent_usage_direct.h's.
+# The library's variants. `minimal` and `providers` have the calls of include/agent_usage.h alone:
+# they hold no code that takes a token or makes a request. `minimal` reads Claude, `providers` every
+# product. `consumer` also has agent_usage_direct.h's calls.
 minimal = ["provider-claude"]
+providers = ["consumer-providers", "agent-usage-collect/providers"]
 consumer = ["consumer-providers", "subscriptions", "direct-read"]
 # The calls of include/agent_usage_direct.h: au_eval, au_reader_*, the credential and network
 # callbacks, and au_claude_read, au_claude_ask, au_cache_read, au_find_claude.

@@ -777,11 +777,45 @@ fn an_observation_as_json_needs_an_identity() {
 }
 
 #[test]
+fn a_local_key_as_json_is_the_contracts_and_the_providers() {
+    let fixture = include_str!("../../../contract/v2/fixtures/identity.json");
+    let fixture: Value = serde_json::from_str(fixture).unwrap();
+    let cases = fixture["local"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for c in cases {
+        let got = wire_v2::local_seat_key(&c["input"]);
+        // the older way to ask for one is the same operation
+        let mut older = c["input"].clone();
+        older["kind"] = json!("local");
+        assert_eq!(wire_v2::seat_key_v2(&older), got);
+        match c.get("seatKey") {
+            Some(key) => assert_eq!(got.unwrap(), json!({"seatKey": key})),
+            None => assert_eq!(got.unwrap_err().kind, "badInput"),
+        }
+    }
+    // without a machine's id it is this one's, and `default` is what the providers call the usual
+    // folder of the user's own home (nothing in it is opened)
+    let request = json!({"vendor": "openai", "product": "codex", "profile": "default"});
+    let home = agent_usage_collect::paths::real_home_dir().unwrap();
+    match codex::seat_key(&codex::usual_folder(&home)) {
+        Some(key) => assert_eq!(
+            wire_v2::local_seat_key(&request).unwrap(),
+            json!({"seatKey": key.as_str()})
+        ),
+        // (a machine without an id has no such key, and says what is missing)
+        None => assert_eq!(
+            wire_v2::local_seat_key(&request).unwrap_err().kind,
+            "badInput"
+        ),
+    }
+}
+
+#[test]
 fn a_request_that_is_not_one_is_refused_without_its_words() {
     let private = "/home/ann/secret";
     let relative = "ann/secret";
     type Call = fn(&Value) -> Result<Value, agent_usage_collect::wire::WireError>;
-    let calls: [(Call, Value); 9] = [
+    let calls: [(Call, Value); 11] = [
         (wire_v2::peek, json!([])),
         (
             wire_v2::peek,
@@ -811,6 +845,16 @@ fn a_request_that_is_not_one_is_refused_without_its_words() {
         (
             wire_v2::seat_key_v2,
             json!({"kind": "named", "vendor": "google", "slug": private}),
+        ),
+        (
+            wire_v2::local_seat_key,
+            json!({"vendor": "google", "product": "antigravity", "profile": private,
+                   "machineId": "machine-example"}),
+        ),
+        (
+            wire_v2::local_seat_key,
+            json!({"vendor": "google", "product": "antigravity", "profile": "default",
+                   "machineId": "ann\u{0}"}),
         ),
     ];
     for (call, request) in calls {

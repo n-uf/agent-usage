@@ -40,6 +40,15 @@ int main(int argc, char **argv) {
     check(has(r, SEAT), "the example's seat key", r);
     au_free(r);
 
+    r = au_v2_local_seat_key("{\"machineId\": \"machine-example\", \"vendor\": \"google\", "
+                             "\"product\": \"antigravity\", \"profile\": \"default\"}");
+    check(has(r, "\"google/local-edfe66d90b5c9017\""), "the example's local key", r);
+    au_free(r);
+    /* and this machine's own, whose id the library knows */
+    r = au_v2_local_seat_key("{\"vendor\": \"google\", \"product\": \"antigravity\", \"profile\": \"default\"}");
+    check(has(r, "\"google/local-") && !has(r, "error"), "this machine's local key", r);
+    au_free(r);
+
     /* before anything is known */
     snprintf(request, sizeof request,
              "{\"now\": " NOW ", \"ownerRoot\": \"%s\", \"seatKey\": \"" SEAT "\", \"product\": \"claude\"}", root);

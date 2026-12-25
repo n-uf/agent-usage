@@ -69,6 +69,20 @@ char *au_discover(const char *request_json);
 char *au_v2_seat_key(const char *request_json);
 
 /*
+ * The key of a product's profile on this machine, for a product whose account has no stable id:
+ * what au_v2_seat_key() answers for "kind": "local", as a call of its own. The same machine and
+ * names give the same key in every program, so no host hashes one itself.
+ * Request: { "vendor": "openai", "product": "codex", "profile": "default",   required
+ *            "machineId": "..." }                       optional: without it, this machine's own
+ * Result:  { "seatKey": "openai/local-db307b400c4cdc9c" }
+ * The three names are [a-z0-9][a-z0-9-]{0,31}. The profile "default" is the product's usual folder
+ * in the user's own home, and gives the key that au_discover() and au_v2_refresh() have for it;
+ * for any other folder take theirs. The machine's id is hashed and is in no answer. A key made
+ * here means nothing on another machine: never compare or export it.
+ */
+char *au_v2_local_seat_key(const char *request_json);
+
+/*
  * What is known now. Files only: no lock, no vendor call, no folder made.
  * Request: { "now": 1800000000, "seatKey", "product",   required
  *            "maxAgeSecs": 300, "ownerRoot": "/path", "peerRoots": ["/path", ...] }

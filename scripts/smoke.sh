@@ -8,9 +8,10 @@
 #
 # Every variant: the v2 exchange, from a small C host and from Swift.
 # consumer (its folder has agent_usage_direct.h): also the direct read.
-# minimal: also that a program cannot get at a direct read. Calling au_claude_read() does not
-#          compile in C or in Swift, there is no header to include for it, and a program that declares
-#          it by itself does not link.
+# minimal, providers: also that a program cannot get at a direct read. Calling au_claude_read()
+#          does not compile in C or in Swift, there is no header to include for it, and a program that
+#          declares it by itself does not link.
+# providers (its folder is called mac-providers): also that every provider is there.
 set -euo pipefail
 
 me=smoke
@@ -29,9 +30,11 @@ done
 variant=minimal headers=("$dist/agent_usage.h")
 if [ -f "$dist/agent_usage_direct.h" ]; then
     variant=consumer headers+=("$dist/agent_usage_direct.h")
+elif [ "${dist##*/}" = mac-providers ]; then
+    variant=providers
 fi
 case "${dist##*/}/$variant" in
-    mac-minimal/consumer) die "the minimal folder has agent_usage_direct.h" ;;
+    mac-minimal/consumer | mac-providers/consumer) die "the ${dist##*/mac-} folder has agent_usage_direct.h" ;;
     mac-consumer/minimal | mac/minimal) die "$dist has no agent_usage_direct.h" ;;
 esac
 echo "== the $variant library in ${dist#"$root"/} =="
@@ -69,6 +72,16 @@ if ! command -v swiftc >/dev/null 2>&1; then
     has_swift=
     echo "(no swiftc: the Swift smoke tests are skipped)"
 fi
+if [ "$variant" = providers ]; then
+    echo "== C, every provider =="
+    printf '#include <stdio.h>\n#include "agent_usage.h"\nint main(void) { char *r = au_providers(); puts(r); au_free(r); return 0; }\n' >"$work/providers.c"
+    "${cc[@]}" "$work/providers.c" "${link[@]}" -o "$work/providers"
+    compiled="$("$work/providers")"
+    for product in claude codex antigravity; do
+        grep -F "\"product\":\"$product\"" <<<"$compiled" >/dev/null || die "the providers library has no $product: $compiled"
+    done
+    echo "$compiled"
+fi
 if [ -n "$has_swift" ]; then
     echo "== Swift, the exchange =="
     "${swift[@]}" "$tests/smoke_exchange.swift" "${link[@]}" -o "$work/smoke-exchange"
@@ -79,7 +92,7 @@ fi
 must_fail() {
     local what="$1" words="$2" said
     shift 2
-    if said="$("$@" 2>&1)"; then die "$what works with the minimal library"; fi
+    if said="$("$@" 2>&1)"; then die "$what works with the $variant library"; fi
     # for the reason meant, and not because the compiler is broken
     grep -E -- "$words" <<<"$said" >/dev/null || die "$what fails, but not as it should:
 $said"

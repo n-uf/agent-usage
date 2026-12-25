@@ -27,6 +27,9 @@ provider-antigravity = []
 consumer-providers = ["provider-claude", "provider-codex", "provider-antigravity"]
 # What an operator's own tools ship: the same for now.
 operator-providers = ["consumer-providers"]
+# Every provider and nothing that takes a token: the collector of the `providers` library. Always
+# with --no-default-features, since the defaults bring `http` and with it `direct-read`.
+providers = ["consumer-providers"]
 
 [dependencies]
 agent-usage-model = { path = "../agent-usage-model" }

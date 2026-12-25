@@ -42,8 +42,8 @@ and is in no result. `scripts/build-mac.sh` fails the build if the static librar
 Security symbol.
 
 A program that needs no token need not trust that: everything that takes one is behind the Cargo
-feature `direct-read`. The minimal library and `nuf-ai-usage` are built without it and hold none of
-that code, which `scripts/gate-mac.sh` and `scripts/check-minimal.sh` check.
+feature `direct-read`. The minimal library, the providers library (the same with every product) and
+`nuf-ai-usage` are built without it and hold none of that code, which `scripts/gate-mac.sh` and `scripts/check-minimal.sh` check.
 
 Money is never a float inside the model: credits and extra spend are exact decimals, and an
 unknown amount is "unknown", not zero. (The contract's JSON shows money as numbers; `eval`
@@ -109,6 +109,7 @@ folder: each writes records under a root of its own and is told which peers' roo
 | `au_v2_observe` | publishes a measurement the app already has |
 | `au_v2_refresh` | asks one source, once among all of the user's programs, or uses what another just found |
 | `au_v2_seat_key`, `au_claude_folder_identity` | whose limits: an opaque key, never an address or a name |
+| `au_v2_local_seat_key` | the key of a product's profile on this machine, where the account has no stable id |
 | `au_providers`, `au_discover` | what this build can read, and what of it is on this machine |
 | `au_v2_lock_path` | the file a refresh locks, for a program that must keep one out |
 
@@ -162,6 +163,7 @@ no real credentials and no real `claude` are used.
 ```sh
 # one variant, in a folder of its own; smoke.sh links it from C and from Swift (import AgentUsage)
 AGENT_USAGE_VARIANT=minimal scripts/build-mac.sh && DIST_DIR=dist/mac-minimal scripts/smoke.sh
+AGENT_USAGE_VARIANT=providers scripts/build-mac.sh && DIST_DIR=dist/mac-providers scripts/smoke.sh
 AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh && DIST_DIR=dist/mac-consumer scripts/smoke.sh
 
 scripts/build-cli-mac.sh   # the command as it is released: dist/cli/nuf-ai-usage
@@ -170,6 +172,7 @@ scripts/build-cli-mac.sh   # the command as it is released: dist/cli/nuf-ai-usag
 | Variant | Folder | Headers | Providers | Direct read, `au_eval` |
 | --- | --- | --- | --- | --- |
 | `minimal` | `dist/mac-minimal/` | `agent_usage.h` | Claude | no |
+| `providers` | `dist/mac-providers/` | `agent_usage.h` | Claude, Codex, Antigravity | no |
 | `consumer` | `dist/mac-consumer/` | that and `agent_usage_direct.h` | Claude, Codex, Antigravity | yes, with `subscription.resolve` |
 | none given | `dist/mac/` | as `consumer` | as `consumer` | yes |
 
@@ -178,7 +181,7 @@ library's above all, are stripped, and the same source and toolchain give the sa
 
 `build-mac.sh` builds `aarch64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=13.0` **without**
 the `http` feature (no TLS stack; the host supplies the network). It checks that the library has
-no Security.framework symbol, that a minimal one has nothing of a direct read
+no Security.framework symbol, that a minimal or providers one has nothing of a direct read
 (`scripts/gate-mac.sh`), and that no path of the building machine is in it, and prints the sha256 of
 each file. [`docs/release.md`](docs/release.md) has the names a release publishes them under. Build paths are remapped (for Rust and for the C a dependency compiles), so the library
 holds no build path and does not depend on where it was built. Each file takes its place by a

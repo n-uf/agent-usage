@@ -15,6 +15,8 @@ provider-claude = ["agent-usage-collect/provider-claude"]
 provider-codex = ["agent-usage-collect/provider-codex"]
 provider-antigravity = ["agent-usage-collect/provider-antigravity"]
 consumer-providers = ["provider-claude", "provider-codex", "provider-antigravity"]
+# The name the libraries have for it, so that one `--features providers` fits the whole workspace.
+providers = ["consumer-providers"]
 
 [dependencies]
 agent-usage-model = { path = "../agent-usage-model" }

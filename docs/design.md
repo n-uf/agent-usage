@@ -452,8 +452,8 @@ flowchart LR
 
 ## Stage 2: `agent-usage-ffi`
 
-A static library `libagent_usage.a` in two variants, each with its headers and module map
-(`import AgentUsage` in both). The headers are hand-written, and `scripts/gate-mac.sh` and
+A static library `libagent_usage.a` in three variants, each with its headers and module map
+(`import AgentUsage` in all). The headers are hand-written, and `scripts/gate-mac.sh` and
 `scripts/smoke.sh` check that they and the library name the same functions. The Rust side is wrappers
 that move strings across the boundary and catch panics, one file per header; each call's work is
 `agent_usage_collect::wire` and `wire_v2` (safe, tested without a C compiler) or the model.
@@ -466,6 +466,7 @@ that move strings across the boundary and catch panics, one file per header; eac
 | `void au_free(char *)` | releases any returned string; `NULL` is fine |
 | `char *au_providers(void)`, `char *au_discover(request_json)` | the providers in this build; what is there of them, from files alone |
 | `char *au_v2_seat_key(request_json)`, `char *au_claude_folder_identity(request_json)` | a seat's opaque key from ids, from a local profile, from a name, or from a Claude Code folder's own record |
+| `char *au_v2_local_seat_key(request_json)` | the key of a product's profile on this machine: the one hash, for a host whose product has no stable account id |
 | `char *au_v2_peek(request_json)`, `char *au_v2_observe(request_json)`, `char *au_v2_refresh(request_json)` | the v2 exchange (above): read, publish, ask once |
 | `char *au_v2_list_peer_seats(request_json)` | the verified seats the peers have readings of |
 | `char *au_v2_lock_path(request_json)` | the file a refresh locks, the same for every program of the user |
@@ -488,18 +489,18 @@ only; it includes the first:
 | `char *au_find_claude(request_json)` | cl_audit's file-only places for `claude` |
 | `void au_credential_provide(sink, status, token, key, expires_at, plan)` | the host's answer inside its callback; every string is copied |
 
-- **A program on the minimal library cannot read with a token**, and finds out at the first of four
-  places: there is no header that declares the calls (it does not compile), no symbol (it does not
-  link), no compiled source behind them (`scripts/check-minimal.sh`), and a build that held any
-  would not pass `scripts/gate-mac.sh`.
+- **A program on the minimal or the providers library cannot read with a token**, and finds out at
+  the first of four places: there is no header that declares the calls (it does not compile), no
+  symbol (it does not link), no compiled source behind them (`scripts/check-minimal.sh`), and a
+  build that held any would not pass `scripts/gate-mac.sh`.
 - The v2 calls take no host and no callback: they need no token and no network of the host's. Their
   work is `agent_usage_collect::wire_v2`.
 - With the `subscriptions` feature `au_eval` also has `subscription.resolve`; the model's own
   `host::eval` does not, so its operations are the same in every build.
-- **Variants.** `scripts/build-mac.sh` builds `minimal` (the exchange, Claude) or `consumer` (the
-  exchange and the direct read; Claude, Codex, Antigravity, subscriptions). The archive is stripped
-  of debugging symbols (it was 27 MB of mostly the standard library's) and holds no time of day, so
-  a sha256 can be reproduced.
+- **Variants.** `scripts/build-mac.sh` builds `minimal` (the exchange, Claude), `providers`
+  (the exchange; Claude, Codex, Antigravity) or `consumer` (the exchange and the direct read;
+  Claude, Codex, Antigravity, subscriptions). The archive is stripped of debugging symbols (it was
+  27 MB of mostly the standard library's) and holds no time of day, so a sha256 can be reproduced.
 - Every `char *` result is a new NUL-terminated UTF-8 JSON object and **never `NULL`**. A call
   that cannot be made, or a panic, is `{"error": "...", "kind": "badInput" | "unknownOp" |
   "noTransport" | "unsupported" | "internal"}`. A failed read is a result whose `outcome` says
