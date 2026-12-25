@@ -140,6 +140,60 @@ impl<R: Read> Scanner<R> {
         }
     }
 
+    /// Passes over a string that has to be text, at any length: as [`Self::string`], and its
+    /// UTF-8 and surrogate pairs are checked as it goes by.
+    fn text(&mut self) -> Step<()> {
+        self.expect(b'"')?;
+        loop {
+            self.run(|b| (0x20..0x80).contains(&b) && b != b'"' && b != b'\\')?;
+            match self.next()? {
+                b'"' => return Ok(()),
+                b'\\' => match self.next()? {
+                    b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {}
+                    b'u' => match self.code_unit()? {
+                        // a high surrogate is followed by an escaped low one
+                        0xD800..=0xDBFF => {
+                            self.word(br"\u")?;
+                            if !matches!(self.code_unit()?, 0xDC00..=0xDFFF) {
+                                return Err(Refused);
+                            }
+                        }
+                        0xDC00..=0xDFFF => return Err(Refused),
+                        _ => {}
+                    },
+                    _ => return Err(Refused),
+                },
+                first @ 0x80.. => self.character(first)?,
+                // a control character
+                _ => return Err(Refused),
+            }
+        }
+    }
+
+    /// The four hex digits of a `\u` escape.
+    fn code_unit(&mut self) -> Step<u32> {
+        (0..4).try_fold(0, |unit, _| {
+            let digit = char::from(self.next()?).to_digit(16).ok_or(Refused)?;
+            Ok(unit * 16 + digit)
+        })
+    }
+
+    /// The rest of a character of more than one byte, `first` taken: it has to be UTF-8.
+    fn character(&mut self, first: u8) -> Step<()> {
+        let length = match first {
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => return Err(Refused),
+        };
+        let mut bytes = [first, 0, 0, 0];
+        for byte in &mut bytes[1..length] {
+            *byte = self.next()?;
+        }
+        std::str::from_utf8(&bytes[..length]).map_err(|_| Refused)?;
+        Ok(())
+    }
+
     fn digits(&mut self) -> Step<()> {
         match self.run(|b| b.is_ascii_digit())? {
             0 => Err(Refused),
@@ -247,13 +301,14 @@ impl<R: Read> Scanner<R> {
 
     /// Reads a top-level key and says whether it is `oauthAccount`, however it is written.
     fn is_account_key(&mut self) -> Step<bool> {
-        let Some(key) = self.keeping(MAX_KEY, Self::string)? else {
+        // a key that is read has to be text, however long it is
+        let Some(key) = self.keeping(MAX_KEY, Self::text)? else {
             return Ok(false);
         };
         if key.is_ascii() && !key.contains(&b'\\') {
             return Ok(key == br#""oauthAccount""#);
         }
-        // escapes are undone, and UTF-8 and surrogates checked, as for any key that is read
+        // escapes are undone
         let key: String = serde_json::from_slice(key).map_err(|_| Refused)?;
         Ok(key == "oauthAccount")
     }

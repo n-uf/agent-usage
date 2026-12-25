@@ -211,6 +211,51 @@ fn the_key_is_matched_however_it_is_written_and_only_once() {
 }
 
 #[test]
+fn a_top_level_key_over_1_kb_has_to_be_text_to_its_end() {
+    // past what is kept of a key, and in the last case past one buffer too
+    for length in [1025, 5000, 40_000] {
+        let pad = "k".repeat(length);
+        let keyed = |tail: &[u8]| {
+            let rest = around("", "");
+            [b"{\"", pad.as_bytes(), tail, b"\":1,", &rest[1..]].concat()
+        };
+        let good: [&[u8]; 4] = [
+            b"",
+            "é € 🌱".as_bytes(),
+            br#"\" \\ \/ \b\f\n\r\t \u0000 \u00e9"#,
+            br"\ud83c\udf31",
+        ];
+        for tail in good {
+            let file = keyed(tail);
+            assert!(reference(&file).is_some(), "{}", shown(tail));
+            same_as_reference(&file);
+        }
+        let bad: [&[u8]; 15] = [
+            b"\xff",
+            b"\x80",
+            b"\xc3",
+            b"\xc0\xaf",
+            b"\xe0\x80\x80",
+            b"\xed\xa0\x80",
+            b"\xf4\x90\x80\x80",
+            br"\ud800",
+            br"\udc00",
+            br"\ud800x",
+            br"\ud800\n",
+            br"\ud800\u0041",
+            br"\u12g4",
+            br"\x",
+            b"\n",
+        ];
+        for tail in bad {
+            let file = keyed(tail);
+            assert_eq!(reference(&file), None, "{}", shown(tail));
+            same_as_reference(&file);
+        }
+    }
+}
+
+#[test]
 fn every_truncation_and_changed_byte_reads_as_serde_json_reads_it() {
     let file = around(
         r#""numStartups":7,"projects":{"/home/ann/x":{"h":[1.5e-3,-0,true,null,"a\"\u00e9"]}},"#,
