@@ -20,6 +20,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 . "$root/scripts/lib-mac.sh"
 tests="$root/crates/agent-usage-ffi/tests"
 dist="${DIST_DIR:-dist/mac}"
+# the folder's name says which variant it is, and a slash after it must not hide that
+while [[ "$dist" == */ && "$dist" != "/" ]]; do dist="${dist%/}"; done
 case "$dist" in /*) ;; *) dist="$root/$dist" ;; esac
 work="$(mktemp -d "${TMPDIR:-/tmp}/agent-usage-smoke.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
