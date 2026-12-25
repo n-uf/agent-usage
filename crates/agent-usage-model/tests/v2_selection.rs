@@ -7,7 +7,7 @@ use agent_usage_model::claude::usage::windows_v2;
 use agent_usage_model::model::{Source, Usage};
 use agent_usage_model::v2::{
     combine_pools, select_peek, select_peek_from, throttle_until, Conflict, Origin, PeekInput,
-    PeekResultV1, RecordV2, Refusal, SeatKey, TimeBasis, Timestamp,
+    PeekResultV1, RecordError, RecordV2, Refusal, SeatKey, TimeBasis, Timestamp, VerifiedIdentity,
 };
 use serde_json::{json, Value};
 use v2_common::{fixture, list, orders, text, without_verdicts, Schemas};
@@ -83,6 +83,51 @@ fn a_refusal_is_one_of_seven_words_and_the_schema_has_each() {
     assert!(!schemas
         .problems("record.schema.json#", &window("something_new"))
         .is_empty());
+}
+
+#[test]
+fn how_the_writer_knew_the_account_is_said_or_left_out() {
+    let schemas = Schemas::load();
+    let plain = json!({
+        "schemaVersion": 2, "producerVersion": "0", "vendor": "anthropic", "product": "claude",
+        "seatKey": "anthropic/s-9de432187002a1d3", "windows": [], "credits": [], "checks": [],
+    });
+    let saying = |word: Value| {
+        let mut v = plain.clone();
+        v["verifiedIdentity"] = word;
+        v
+    };
+    for (word, meant) in [
+        ("bracketed", VerifiedIdentity::Bracketed),
+        ("claimed", VerifiedIdentity::Claimed),
+    ] {
+        let said = saying(json!(word));
+        let r = RecordV2::from_value_strict(&said).unwrap();
+        assert_eq!(r.verified_identity, Some(meant));
+        assert_eq!(r.to_value(), said);
+        assert_eq!(schemas.problems("record.schema.json#", &said), [""; 0]);
+        assert_eq!(schemas.unlisted("record.schema.json#", &said), [""; 0]);
+    }
+    // a record from before it reads and is written as it was, without the member
+    let r = RecordV2::from_value_strict(&plain).unwrap();
+    assert_eq!((r.verified_identity, r.to_value()), (None, plain.clone()));
+    let r = RecordV2::from_value_strict(&saying(Value::Null)).unwrap();
+    assert_eq!(r.to_value(), plain);
+    // a word from a newer writer is not said, and costs a reader nothing else; no host may write it
+    for other in [json!("notarised"), json!(true)] {
+        let r = RecordV2::from_value(&saying(other.clone())).unwrap();
+        assert_eq!(r.to_value(), plain);
+        assert_eq!(
+            RecordV2::from_value_strict(&saying(other.clone())),
+            Err(RecordError::Bad("verifiedIdentity"))
+        );
+        assert!(!schemas
+            .problems("record.schema.json#", &saying(other))
+            .is_empty());
+    }
+    // the order a merge relies on
+    assert!(None < Some(VerifiedIdentity::Claimed));
+    assert!(VerifiedIdentity::Claimed < VerifiedIdentity::Bracketed);
 }
 
 struct Case {

@@ -11,6 +11,10 @@
     "vendor": { "$ref": "#/$defs/slug" },
     "product": { "$ref": "#/$defs/slug" },
     "seatKey": { "$ref": "#/$defs/seatKey" },
+    "verifiedIdentity": {
+      "description": "How the writer knew whose the windows and credits are. bracketed: the account's stable ids were read before and after the measurement and were the same. claimed: the writer was told, or read them once. Absent: not said. The writer's own word: nothing is selected by it. A reader takes a word it does not know as not said.",
+      "enum": ["bracketed", "claimed"]
+    },
     "windows": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/window" } },
     "credits": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/credit" } },
     "checks": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/check" } },
