@@ -1,22 +1,24 @@
 # Design
 
-Stage 1 of `agent-usage` is the pure model, at parity with cl_audit's 181 contract cases.
-Stage 2 is the machine side (`agent-usage-collect`) and the C ABI (`agent-usage-ffi`). The
-sections on them follow the model's.
+`agent-usage` is the Tier 0 Rust core for the `cl_*` family and owns `contract/` as the canonical
+origin (181+ v1 contract cases and `contract/v2/`). Stage 1 is the pure model
+(`agent-usage-model`); Stage 2 is the machine side (`agent-usage-collect`) and the C ABI
+(`agent-usage-ffi`), packaged as three attested XCFramework slices (`AgentUsageMinimal`,
+`AgentUsageProviders`, `AgentUsageConsumer`). The sections on Stage 2 follow the model's.
 
 ## Layers
 
 ```mermaid
 flowchart TB
     subgraph hosts["Hosts"]
-        swift["cl_audit (Swift)"]
+        swift["Swift apps (cl_audit, cl_quick)"]
         wasm["a server via WASM"]
         py["Python"]
-        tools["other local tools"]
+        tools["CLI (nuf-ai-usage) & local tools"]
     end
-    ffi["agent-usage-ffi<br/>C ABI static lib"]
-    collect["agent-usage-collect<br/>HTTP, claude CLI, shared cache,<br/>credentials via host callback"]
-    model["agent-usage-model<br/>pure: no file, network, process,<br/>clock or env"]
+    ffi["agent-usage-ffi<br/>C ABI static libs & XCFrameworks<br/>(AgentUsageMinimal, AgentUsageProviders, AgentUsageConsumer)"]
+    collect["agent-usage-collect<br/>v2 exchange, providers, streaming .claude.json,<br/>optional direct-read via host callback"]
+    model["agent-usage-model<br/>pure: no file, network, process,<br/>clock or env; single local_seat_key authority"]
     swift --> ffi
     wasm --> model
     py --> ffi
@@ -119,8 +121,8 @@ sequenceDiagram
   of the wrong type makes the whole record absent. Elsewhere readers are tolerant, as in Swift.
 - **Machine state out, rules in.** The reader state machine returns actions
   (`ReadSignIn`, `LookUp`, `NumbersTaken`, `Written`, ...) and the host performs them.
-- **Cases are never edited.** A case that looks wrong is reported to cl_audit; this repository
-  keeps its copy verbatim (`contract/SOURCE`).
+- **`contract/` is the canonical origin.** This repository owns `contract/` (181+ v1 vectors and
+  `contract/v2/`); contract updates land here first and downstream hosts align to it.
 
 ## Judgement calls
 
@@ -442,10 +444,13 @@ flowchart LR
   `$HOME` or `$TMPDIR`: a worker with a throwaway home meets the same locks as the apps. A host
   that needs the lock of a refresh itself gets its path from `refresh_lock_path`, the function
   `refresh` names it with.
-- **Providers** are Cargo features. Claude carries the vendor's ids. Codex's own files and
-  Antigravity's answer name no account, so those readings are keyed to this machine
-  (`<vendor>/local-…`), take no evidence from other programs and are never for automated action.
-  Codex's sign-in file holds tokens and is not opened to find out more.
+- **Providers** are Cargo features. Claude reads `oauthAccount` ids and labels from `.claude.json`
+  through a bounded streaming key-extractor (`parse_claude_oauth_account_reader`, opened with
+  `O_NOFOLLOW | O_NONBLOCK`, never reading credentials or loading the whole history file into memory).
+  Codex's own files and Antigravity's answer name no account, so those readings are keyed to this
+  machine through `agent_usage_model::v2::local_seat_key` (the single seat-key authority, exposed as
+  `au_v2_local_seat_key`, producing `<vendor>/local-…`), take no evidence from other programs, and are
+  never for automated action. Codex's sign-in file holds tokens and is not opened to find out more.
 - **Codex's time is its event's.** A session found again today is as old as it was.
 
 `unsafe` is in three modules here: `lock`, `process` and `paths`.
@@ -497,10 +502,13 @@ only; it includes the first:
   work is `agent_usage_collect::wire_v2`.
 - With the `subscriptions` feature `au_eval` also has `subscription.resolve`; the model's own
   `host::eval` does not, so its operations are the same in every build.
-- **Variants.** `scripts/build-mac.sh` builds `minimal` (the exchange, Claude), `providers`
-  (the exchange; Claude, Codex, Antigravity) or `consumer` (the exchange and the direct read;
-  Claude, Codex, Antigravity, subscriptions). The archive is stripped of debugging symbols (it was
-  27 MB of mostly the standard library's) and holds no time of day, so a sha256 can be reproduced.
+- **Variants & XCFrameworks.** `scripts/build-mac.sh` builds `minimal` (v2 exchange, Claude),
+  `providers` (v2 exchange; Claude, Codex, Antigravity), or `consumer` (v2 exchange and `direct-read`;
+  Claude, Codex, Antigravity, `subscriptions`). `scripts/stage-release.sh` verifies each archive with
+  `scripts/gate-mac.sh` and packages three attested XCFramework slices for SwiftPM:
+  `AgentUsageMinimal`, `AgentUsageProviders`, and `AgentUsageConsumer`. Archives are stripped of
+  debugging/backtrace DWARF (`debug = false`, `strip = true`), built free of build-machine paths, and
+  packed with normalized timestamps and file order so their SHA-256 digests are reproducible.
 - Every `char *` result is a new NUL-terminated UTF-8 JSON object and **never `NULL`**. A call
   that cannot be made, or a panic, is `{"error": "...", "kind": "badInput" | "unknownOp" |
   "noTransport" | "unsupported" | "internal"}`. A failed read is a result whose `outcome` says
