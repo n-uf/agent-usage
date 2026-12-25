@@ -289,8 +289,8 @@ char *au_claude_read(const char *request_json, const AuHost *host);
  * CLAUDE_CONFIG_DIR, a temporary working folder). No token is involved.
  *
  * Request: { "now": 1800000000,                    required
- *            "claude": "/Users/ann/.local/bin/claude",   required, absolute
- *            "configDir": "/Users/ann/.claude-work",     null: the default folder
+ *            "claude": "/path/to/claude",             required, absolute
+ *            "configDir": "/path/to/.claude-work",    null: the default folder
  *            "timeoutSecs": 30, "graceSecs": 1.5, "source": "Claude Code",
  *            "environment": { "HOME": "..." } }           optional base environment
  * Result:  { "outcome": "answered" | "timedOut" | "exited" | "couldNotStart",
