@@ -2,13 +2,15 @@
 # Builds libagent_usage.a for macOS (arm64, deployment target 13.0) and puts it, its headers and
 # their module map in a folder under dist/, with the sha256 of each.
 #
-#   AGENT_USAGE_VARIANT=minimal  scripts/build-mac.sh   # dist/mac-minimal/
-#   AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh   # dist/mac-consumer/
-#   scripts/build-mac.sh                                # dist/mac/, the consumer variant
+#   AGENT_USAGE_VARIANT=minimal   scripts/build-mac.sh   # dist/mac-minimal/
+#   AGENT_USAGE_VARIANT=providers scripts/build-mac.sh   # dist/mac-providers/
+#   AGENT_USAGE_VARIANT=consumer  scripts/build-mac.sh   # dist/mac-consumer/
+#   scripts/build-mac.sh                                 # dist/mac/, the consumer variant
 #
 # minimal    The v2 exchange (agent_usage.h) with Claude alone. No code in it takes a token or
 #            makes a request, and its folder has no header for that. For an app that wants one
 #            product's limits and little weight.
+# providers  The same exchange, as tokenless as minimal, with Claude, Codex and Antigravity.
 # consumer   The exchange with Claude, Codex and Antigravity, and the direct read
 #            (agent_usage_direct.h): the reader, the host's credential and network callbacks,
 #            au_eval and the subscription register ("subscription.resolve").
@@ -18,7 +20,7 @@
 # The library is built without the `http` feature: the host (a Swift app, say) supplies the
 # transport through the `AuHost.http` callback, so no TLS stack, no certificate roots and no
 # network code of ours ships in it. Set AGENT_USAGE_FEATURES=http to build the default `ureq`
-# transport in as well (for a host that has no network stack of its own; never in minimal).
+# transport in as well (for a host that has no network stack of its own; in consumer alone).
 #
 # Checks on the way: what the library may hold by its variant (scripts/gate-mac.sh), and no path
 # of the machine that built it (build paths are remapped, and the result is searched for the
@@ -34,20 +36,21 @@ cd "$root"
 target=aarch64-apple-darwin
 case "${AGENT_USAGE_VARIANT:-}" in
     minimal) variant=minimal out="$root/dist/mac-minimal" ;;
+    providers) variant=providers out="$root/dist/mac-providers" ;;
     consumer) variant=consumer out="$root/dist/mac-consumer" ;;
     "") variant=consumer out="$root/dist/mac" ;;
-    *) echo "build-mac: AGENT_USAGE_VARIANT is minimal or consumer, not \"$AGENT_USAGE_VARIANT\"" >&2; exit 64 ;;
+    *) echo "build-mac: AGENT_USAGE_VARIANT is minimal, providers or consumer, not \"$AGENT_USAGE_VARIANT\"" >&2; exit 64 ;;
 esac
 files=(agent_usage.h module.modulemap libagent_usage.a)
 if [ "$variant" = consumer ]; then files=(agent_usage_direct.h "${files[@]}"); fi
 
 features="$variant"
 if [ -n "${AGENT_USAGE_FEATURES:-}" ]; then
-    [ "$variant" != minimal ] || die "the minimal library takes no more features (AGENT_USAGE_FEATURES=$AGENT_USAGE_FEATURES)"
+    [ "$variant" = consumer ] || die "the $variant library takes no more features (AGENT_USAGE_FEATURES=$AGENT_USAGE_FEATURES)"
     features="$features,$AGENT_USAGE_FEATURES"
 fi
 selection=(-p agent-usage-ffi --target "$target" --no-default-features --features "$features")
-if [ "$variant" = minimal ]; then refuse_direct_read "${selection[@]}"; fi
+if [ "$variant" != consumer ]; then refuse_direct_read "${selection[@]}"; fi
 
 remap_build_paths
 cargo build --release --locked "${selection[@]}"
@@ -83,7 +86,7 @@ for f in "${files[@]}"; do
     mv -f "$stage/$f" "$out/$f"
 done
 # (a folder that once had it must not offer what this library does not have)
-if [ "$variant" = minimal ]; then rm -f "$out/agent_usage_direct.h"; fi
+if [ "$variant" != consumer ]; then rm -f "$out/agent_usage_direct.h"; fi
 
 echo "libagent_usage.a (${out#"$root"/}): $(stat -f %z "$out/libagent_usage.a") bytes"
 cd "$out" && shasum -a 256 "${files[@]}"

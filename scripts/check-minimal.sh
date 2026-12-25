@@ -1,9 +1,10 @@
 #!/bin/sh
-# Compiles the two builds that must not be able to read with a token, the minimal library and the
-# command, and shows that no source file of a direct read took part. On any platform: this is about
-# what is compiled; what the macOS library holds is scripts/gate-mac.sh's.
+# Compiles the builds that must not be able to read with a token, the minimal library, the providers
+# library and the command, and shows that no source file of a direct read took part. On any platform:
+# this is about what is compiled; what a macOS library holds is scripts/gate-mac.sh's.
 #
 #   cargo check -p agent-usage-ffi --no-default-features --features minimal --locked
+#   cargo check -p agent-usage-ffi --no-default-features --features providers --locked
 #   cargo check -p nuf-ai-usage --locked
 #
 # Each is one package on its own: in a build of the whole workspace cargo gives every package one
@@ -23,7 +24,7 @@ direct="$collect/cache.rs $collect/client.rs $collect/credentials.rs $collect/dr
 $collect/http.rs $collect/secret.rs $collect/transport.rs $collect/wire/direct.rs crates/agent-usage-ffi/src/direct.rs"
 exchange="$collect/cli.rs $collect/process.rs $collect/lock.rs $collect/paths.rs $collect/store_v2.rs $collect/wire_v2.rs"
 
-# check <name> <its own source file> <cargo's selection...>
+# check <name> <its own source files> <cargo's selection...>
 check() {
     name=$1 own=$2
     shift 2
@@ -40,4 +41,6 @@ check() {
 }
 
 check minimal crates/agent-usage-ffi/src/lib.rs -p agent-usage-ffi --no-default-features --features minimal
+check providers "crates/agent-usage-ffi/src/lib.rs $collect/providers/claude.rs $collect/providers/codex.rs $collect/providers/antigravity.rs" \
+    -p agent-usage-ffi --no-default-features --features providers
 check command crates/nuf-ai-usage/src/main.rs -p nuf-ai-usage

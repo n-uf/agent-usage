@@ -18,6 +18,9 @@ from the three builds and checks each file once more. It publishes nothing.
 A program saves its library as `libagent_usage.a` in a folder with that variant's headers and
 module map, and nothing of the other variant's. Both are `import AgentUsage` in Swift.
 
+`AGENT_USAGE_VARIANT=providers scripts/build-mac.sh` builds a third library, the exchange with every
+provider and no code that takes a token. No release publishes it yet.
+
 ## Making one
 
 ```sh

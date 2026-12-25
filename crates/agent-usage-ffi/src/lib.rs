@@ -162,6 +162,17 @@ pub unsafe extern "C" fn au_v2_seat_key(request_json: *const c_char) -> *mut c_c
     unsafe { requested(request_json, wire_v2::seat_key_v2) }
 }
 
+/// The key of a product's profile on this machine, so that no host hashes one itself. See
+/// `agent_usage_collect::wire_v2::local_seat_key`.
+///
+/// # Safety
+/// `request_json` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn au_v2_local_seat_key(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: the caller's contract.
+    unsafe { requested(request_json, wire_v2::local_seat_key) }
+}
+
 /// What is known of a seat now, from the exchange files alone: no lock, no vendor, nothing
 /// made. Returns a result (`contract/v2/result.schema.json`). See
 /// `agent_usage_collect::wire_v2::peek`.
@@ -265,9 +276,10 @@ mod tests {
     #[test]
     fn every_v2_call_answers_an_object_whatever_it_is_given() {
         type Call = unsafe extern "C" fn(*const c_char) -> *mut c_char;
-        let calls: [Call; 8] = [
+        let calls: [Call; 9] = [
             au_discover,
             au_v2_seat_key,
+            au_v2_local_seat_key,
             au_v2_peek,
             au_v2_list_peer_seats,
             au_v2_lock_path,
@@ -328,6 +340,35 @@ mod tests {
             (cfg!(feature = "provider-antigravity"), "antigravity"),
         ] {
             assert!(!asked_for || has(product), "{product}");
+        }
+    }
+
+    #[test]
+    fn a_local_key_over_the_boundary_is_the_contracts() {
+        // contract/v2/fixtures/identity.json, "local"
+        let codex = json!({"machineId": "machine-example", "vendor": "openai",
+                           "product": "codex", "profile": "default"});
+        let v = v2(au_v2_local_seat_key, Some(codex.clone()));
+        assert_eq!(v, json!({"seatKey": "openai/local-db307b400c4cdc9c"}));
+        // the older way to ask for it answers the same
+        let mut older = codex;
+        older["kind"] = json!("local");
+        assert_eq!(v2(au_v2_seat_key, Some(older)), v);
+        let v = v2(
+            au_v2_local_seat_key,
+            Some(json!({"machineId": "machine-example", "vendor": "openai", "product": "codex"})),
+        );
+        assert_eq!(v["kind"], "badInput");
+        assert_eq!(v.get("seatKey"), None);
+    }
+
+    /// In a build of this package alone (`-p agent-usage-ffi --no-default-features --features
+    /// providers`) the collector has every provider, and `direct.rs` is not compiled.
+    #[cfg(all(feature = "providers", not(feature = "direct-read")))]
+    #[test]
+    fn the_providers_library_has_every_product() {
+        for product in ["claude", "codex", "antigravity"] {
+            assert!(has(product), "{product}");
         }
     }
 

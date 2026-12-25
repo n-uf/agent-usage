@@ -11,8 +11,8 @@ use crate::store_v2::StoreError;
 use crate::wire::{flag, number, object, required_number, required_text, seconds, text, WireError};
 use agent_usage_model::v2::seat::is_slug;
 use agent_usage_model::v2::{
-    local_seat_key, named_seat_key, seat_key, seat_key_verified, Freshness, RecordV2,
-    RefreshDisposition, SeatKey, SeatKeyError, Timestamp,
+    self, named_seat_key, seat_key, seat_key_verified, Freshness, RecordV2, RefreshDisposition,
+    SeatKey, SeatKeyError, Timestamp,
 };
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -140,22 +140,30 @@ pub fn seat_key_v2(req: &Value) -> Result<Value, WireError> {
                 text(m, "organizationId")?,
             )
         }
-        "local" => {
-            let machine = match text(m, "machineId")? {
-                Some(id) => Some(id.to_string()),
-                None => crate::paths::machine_id(),
-            };
-            let machine = required(machine, "machineId")?;
-            local_seat_key(
-                &machine,
-                vendor,
-                required_text(m, "product")?,
-                required_text(m, "profile")?,
-            )
-        }
+        "local" => return local_seat_key(req),
         "named" => named_seat_key(vendor, required_text(m, "slug")?),
         _ => return Err(WireError::bad_input("\"kind\" is not one")),
     };
+    Ok(json!({"seatKey": key.map_err(key_error)?.as_str()}))
+}
+
+/// `{"vendor", "product", "profile", "machineId"?}` to `{"seatKey"}`: the `local-` key of a
+/// product's profile ([`v2::local_seat_key`]), on this machine when no `machineId` is given. The
+/// profile `default` gives the key the providers have for a product's usual folder. The machine's
+/// id is in no answer.
+pub fn local_seat_key(req: &Value) -> Result<Value, WireError> {
+    let m = object(req)?;
+    let vendor = required_text(m, "vendor")?;
+    let machine = match text(m, "machineId")? {
+        Some(id) => Some(id.to_string()),
+        None => crate::paths::machine_id(),
+    };
+    let key = v2::local_seat_key(
+        &required(machine, "machineId")?,
+        vendor,
+        required_text(m, "product")?,
+        required_text(m, "profile")?,
+    );
     Ok(json!({"seatKey": key.map_err(key_error)?.as_str()}))
 }
 
@@ -442,7 +450,7 @@ pub fn run_refresh(
         let got = (source.ask)(clock);
         let as_of = timestamp(clock.now())?;
         // any key will do: it is in no file and not in the result
-        let key = local_seat_key(
+        let key = v2::local_seat_key(
             "none",
             got_vendor(source.product),
             source.product,
