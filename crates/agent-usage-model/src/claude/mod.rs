@@ -7,6 +7,7 @@
 //! beside this one, over the same model.
 
 pub mod oauth_account;
+mod oauth_scan;
 pub mod plan;
 pub mod reader;
 pub mod status;

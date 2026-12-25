@@ -11,14 +11,15 @@ use crate::clock::Clock;
 use crate::environment;
 use crate::reader_v2::Collected;
 use agent_usage_model::claude::oauth_account::{
-    self, parse_claude_oauth_account_bytes, ClaudeOauthAccount, ClaudeProcessAccount, IdentityError,
+    self, parse_claude_oauth_account_reader, ClaudeOauthAccount, ClaudeProcessAccount,
+    IdentityError,
 };
 use agent_usage_model::claude::usage;
 use agent_usage_model::v2::{
     bracket_verify_claude_among, CheckOutcome, CheckV2, SeatKey, TimeBasis, Timestamp,
 };
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -67,19 +68,22 @@ impl ClaudeFolder {
             .unwrap_or_else(|| self.home.join(".claude"))
     }
 
-    /// The account the folder's record names now; `None`: no record, or one that is not this
-    /// user's or cannot be read.
+    /// The account the folder's record names now; `None`: no record, or one that is a symbolic
+    /// link, is not this user's or cannot be read.
     pub fn account(&self) -> Option<ClaudeOauthAccount> {
-        let file = self.config_dir.as_ref().unwrap_or(&self.home);
-        let file = std::fs::File::open(file.join(".claude.json")).ok()?;
+        let folder = self.config_dir.as_ref().unwrap_or(&self.home);
+        // no link is followed at the record's name, and a pipe there cannot hold the open
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(folder.join(".claude.json"))
+            .ok()?;
         let meta = file.metadata().ok()?;
         if !meta.is_file() || meta.uid() != crate::process::effective_uid() || meta.len() > MAX_FILE
         {
             return None;
         }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(MAX_FILE).read_to_end(&mut bytes).ok()?;
-        parse_claude_oauth_account_bytes(&bytes)
+        parse_claude_oauth_account_reader(file.take(MAX_FILE))
     }
 
     /// The seat the folder's record names now.

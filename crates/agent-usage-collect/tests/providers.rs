@@ -323,6 +323,25 @@ fn the_default_folder_keeps_its_record_in_the_home() {
     }
 }
 
+#[test]
+fn a_record_is_a_file_and_not_a_link_or_a_pipe() {
+    let h = Home::new("claude-record", "ok");
+    let folder = ClaudeFolder::new(h.path(), Some(&h.work()));
+    let record = h.work().join(".claude.json");
+    assert!(folder.account().is_some());
+
+    let elsewhere = h.path().join("elsewhere.json");
+    fs::rename(&record, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &record).unwrap();
+    assert_eq!(folder.account(), None);
+
+    // and a pipe without a writer does not hold the read
+    fs::remove_file(&record).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&record).status();
+    assert!(made.unwrap().success());
+    assert_eq!(folder.account(), None);
+}
+
 // -- Codex -----------------------------------------------------------------------------------------
 
 fn event(at: &str, limits: Value) -> String {
