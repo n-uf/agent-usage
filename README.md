@@ -188,6 +188,10 @@ holds no build path and does not depend on where it was built. Each file takes i
 rename after every check has passed, so an app may link while it is rebuilt. This is
 what cl_audit vendors. Link with `-lresolv` (and libSystem, as always); no framework is needed.
 
+`scripts/stage-release.sh` also packs each variant as an XCFramework in a zip, which a Swift package
+takes as a binary target: `AgentUsageMinimal`, `AgentUsageProviders` or `AgentUsageConsumer`
+([how](docs/release.md#from-swiftpm)).
+
 `AGENT_USAGE_FEATURES=http scripts/build-mac.sh` adds the collector's own transport (`ureq`
 over rustls) for a host that has no network of its own; see [`THIRD-PARTY.md`](THIRD-PARTY.md).
 

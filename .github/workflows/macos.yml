@@ -53,6 +53,12 @@ jobs:
       - name: Minimal library from C and Swift
         run: DIST_DIR=dist/mac-minimal scripts/smoke.sh
 
+      - name: Providers library, its symbol gate and home-path check
+        run: AGENT_USAGE_VARIANT=providers scripts/build-mac.sh
+
+      - name: Providers library from C and Swift
+        run: DIST_DIR=dist/mac-providers scripts/smoke.sh
+
       - name: Consumer library, its symbol gate and home-path check
         run: AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh
 
@@ -62,5 +68,5 @@ jobs:
       - name: Command, without a path of this machine
         run: scripts/build-cli-mac.sh
 
-      - name: The release's files, checked once more, and their sums
+      - name: The release's files, the XCFrameworks among them, checked once more, and their sums
         run: scripts/stage-release.sh
