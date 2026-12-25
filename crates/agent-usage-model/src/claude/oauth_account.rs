@@ -7,11 +7,12 @@
 //! started, what the process said of itself, and the folder's ids after it answered. Whatever is
 //! missing, different or ambiguous makes the reading unattributed; there is no best guess.
 
+use super::oauth_scan;
 use crate::json;
 use crate::v2::seat::{seat_key_verified, SeatKey, SeatKeyError};
-use serde::Deserialize;
 use serde_json::Value;
 use std::fmt;
+use std::io::Read;
 
 /// The vendor's word in Claude's seat keys.
 pub const VENDOR: &str = "anthropic";
@@ -115,7 +116,12 @@ impl From<SeatKeyError> for IdentityError {
 
 /// `oauthAccount` of a `.claude.json` that was already parsed. `None`: the file has none.
 pub fn parse_claude_oauth_account(file: &Value) -> Option<ClaudeOauthAccount> {
-    let account = json::obj(file.get("oauthAccount"))?;
+    from_account(file.get("oauthAccount"))
+}
+
+/// The record in the value of `oauthAccount`.
+fn from_account(account: Option<&Value>) -> Option<ClaudeOauthAccount> {
+    let account = json::obj(account)?;
     let word = |key: &str| {
         json::string(account.get(key))
             .map(str::trim)
@@ -130,16 +136,18 @@ pub fn parse_claude_oauth_account(file: &Value) -> Option<ClaudeOauthAccount> {
     })
 }
 
-/// [`parse_claude_oauth_account`] over the file's bytes. The rest of the file (projects,
-/// histories) is skipped by the parser and never held.
+/// [`parse_claude_oauth_account`] over the file as it is read, 32 KB at a time. The rest of the
+/// file (projects, histories) is checked for being JSON and never held.
+///
+/// `None`: not a JSON object with nothing after it; no `oauthAccount`, two of them, or one that
+/// is not an object or is over 64 KB; nesting deeper than 1024 in a value; or a read that failed.
+pub fn parse_claude_oauth_account_reader(file: impl Read) -> Option<ClaudeOauthAccount> {
+    from_account(oauth_scan::oauth_account(file).as_ref())
+}
+
+/// [`parse_claude_oauth_account_reader`] over the file's bytes.
 pub fn parse_claude_oauth_account_bytes(file: &[u8]) -> Option<ClaudeOauthAccount> {
-    #[derive(Deserialize)]
-    struct Record {
-        #[serde(rename = "oauthAccount")]
-        oauth_account: Option<Value>,
-    }
-    let record: Record = serde_json::from_slice(file).ok()?;
-    parse_claude_oauth_account(&serde_json::json!({ "oauthAccount": record.oauth_account? }))
+    parse_claude_oauth_account_reader(file)
 }
 
 impl ClaudeOauthAccount {
