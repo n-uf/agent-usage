@@ -11,7 +11,7 @@ use agent_usage_collect::store_v2::{read_record, record_path, write_record, Stor
 use agent_usage_model::decimal::Decimal;
 use agent_usage_model::v2::{
     local_seat_key, Cadence, CheckOutcome, CheckV2, CreditV2, MeterState, Quantities, RecordV2,
-    RefreshDisposition, SeatKey, ThrottleScope, TimeBasis, Timestamp, WindowV2,
+    RefreshDisposition, SeatKey, ThrottleScope, TimeBasis, Timestamp, VerifiedIdentity, WindowV2,
 };
 use common::{FakeClock, TempDir, NOW};
 use serde_json::{json, Value};
@@ -426,6 +426,41 @@ fn an_observation_is_merged_and_never_moves_a_time() {
     let mut left: Vec<_> = r.windows.iter().map(|w| w.source.as_str()).collect();
     left.sort_unstable();
     assert_eq!(left, [SOURCE, "status_line"]);
+}
+
+#[test]
+fn a_record_says_no_more_of_its_identity_than_its_weakest_measurement() {
+    use VerifiedIdentity::{Bracketed, Claimed};
+    let m = Machine::new("identity-word");
+    let locks = m.locks();
+    let see = |windows, checks, word| {
+        let mut r = record(windows, checks);
+        r.verified_identity = word;
+        observe_with(Some(&locks), &m.own(), &r, &|| true, &NOW_CLOCK).unwrap();
+        let r = read_record(&m.own(), &seat(), PRODUCT).unwrap();
+        (r.windows.len(), r.verified_identity)
+    };
+    let from = |source, offset| vec![weekly("50", at(offset), source)];
+    assert_eq!(
+        see(from(SOURCE, -90.0), vec![], Some(Bracketed)),
+        (1, Some(Bracketed))
+    );
+    // a check alone brings no measurement, so it says nothing of those that are there
+    let failed = CheckV2::new(SOURCE, CheckOutcome::Offline, at(-80.0));
+    assert_eq!(see(vec![], vec![failed], None), (1, Some(Bracketed)));
+    // beside a weaker one the record is as weak
+    assert_eq!(
+        see(from("status_line", -70.0), vec![], Some(Claimed)),
+        (2, Some(Claimed))
+    );
+    assert_eq!(
+        see(from(SOURCE, -60.0), vec![], Some(Bracketed)),
+        (2, Some(Claimed))
+    );
+    assert_eq!(see(from(SOURCE, -50.0), vec![], None), (2, None));
+    // and once nothing older is left it is what the new ones came with
+    let both = [from(SOURCE, -40.0), from("status_line", -40.0)].concat();
+    assert_eq!(see(both, vec![], Some(Bracketed)), (2, Some(Bracketed)));
 }
 
 #[test]

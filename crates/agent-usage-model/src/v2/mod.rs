@@ -173,6 +173,19 @@ words! {
 }
 
 words! {
+    /// How the writer knew whose a record's measurements are. The order is by how much it says,
+    /// and a record that does not say (`None`) comes before both. It is the writer's own word: no
+    /// reader can check it, and no selection depends on it.
+    VerifiedIdentity {
+        /// The writer was told, or read it once: nothing shows that the account was the same
+        /// while the measurement was made.
+        Claimed = "claimed",
+        /// The account's stable ids were read before and after the measurement and were the same.
+        Bracketed = "bracketed",
+    }
+}
+
+words! {
     /// Why a provider refuses a meter's use now. Its own words are reduced to these.
     Refusal {
         LimitReached = "limit_reached",
@@ -738,6 +751,8 @@ pub struct RecordV2 {
     pub vendor: String,
     pub product: String,
     pub seat_key: SeatKey,
+    /// How the writer knew that `windows` and `credits` are that seat's; `None`: it did not say.
+    pub verified_identity: Option<VerifiedIdentity>,
     pub windows: Vec<WindowV2>,
     pub credits: Vec<CreditV2>,
     pub checks: Vec<CheckV2>,
@@ -755,6 +770,7 @@ impl RecordV2 {
             vendor: seat_key.vendor().to_string(),
             product: product.into(),
             seat_key,
+            verified_identity: None,
             windows: Vec::new(),
             credits: Vec::new(),
             checks: Vec::new(),
@@ -814,6 +830,13 @@ impl RecordV2 {
                 optional(m, "seatKey", |v| SeatKey::parse(v.as_str()?).ok())?,
                 "seatKey",
             )?,
+            verified_identity: match optional(m, "verifiedIdentity", |v| {
+                VerifiedIdentity::from_word(v.as_str()?)
+            }) {
+                // a word from a newer writer is no reason to lose its measurements
+                Err(_) if !strict => None,
+                said => said?,
+            },
             windows: list(m, "windows", strict, WindowV2::from_value)?,
             credits: list(m, "credits", strict, CreditV2::from_value)?,
             checks: list(m, "checks", strict, CheckV2::from_value)?,
@@ -891,6 +914,11 @@ impl RecordV2 {
         m.insert("vendor".into(), json!(self.vendor));
         m.insert("product".into(), json!(self.product));
         m.insert("seatKey".into(), json!(self.seat_key.as_str()));
+        put(
+            &mut m,
+            "verifiedIdentity",
+            self.verified_identity.map(VerifiedIdentity::as_str),
+        );
         let list = |items: Vec<Value>| Value::Array(items);
         m.insert(
             "windows".into(),

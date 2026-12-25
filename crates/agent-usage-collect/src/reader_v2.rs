@@ -333,6 +333,15 @@ fn merge(before: Option<RecordV2>, fresh: &RecordV2, now: Timestamp) -> RecordV2
     out.credits
         .retain(|c| c.observed_at > oldest && c.expires_at.map_or(true, |t| t > now));
     out.pool = out.pool.or(before.pool);
+    // one word stands for all the measurements in the record: the weakest that any of them came with
+    let is_fresh = (out.windows.iter().map(|w| fresh.windows.contains(w)))
+        .chain(out.credits.iter().map(|c| fresh.credits.contains(c)));
+    let (new, old): (Vec<bool>, Vec<bool>) = is_fresh.partition(|new| *new);
+    out.verified_identity = match (new.is_empty(), old.is_empty()) {
+        (_, true) => fresh.verified_identity,
+        (true, false) => before.verified_identity,
+        (false, false) => fresh.verified_identity.min(before.verified_identity),
+    };
     out
 }
 
