@@ -7,7 +7,7 @@
 #   - the minimum supported Rust version (1.80) is tested separately: these checks use 1.100.1.
 version: 1
 ceilings:
-  total: 20m
+  total: 19m
 env:
   CI: "1"
   PATH: "/tmp/nuf-cargo/bin:/usr/bin:/bin"
@@ -32,4 +32,4 @@ checks:
     - { name: minimal, run: [sh, scripts/check-minimal.sh], timeout: 2m, proving: true }
     # what is left of the tests in a build without direct-read
     - { name: minimal-tests, run: [cargo, test, -p, agent-usage-ffi, -p, agent-usage-collect, --no-default-features, --features, agent-usage-ffi/minimal, --locked], timeout: 2m, proving: true }
-    - { name: wasm, run: [cargo, check, -p, agent-usage-model, --target, wasm32-unknown-unknown, --locked], timeout: 2m, proving: true }
+    - { name: wasm, run: [cargo, check, -p, agent-usage-model, --target, wasm32-unknown-unknown, --locked], timeout: 1m, proving: true }

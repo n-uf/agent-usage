@@ -51,7 +51,7 @@ HOME_PATHS = [
     re.compile(r"(?<![A-Za-z0-9_}-])/(?:Users|home)/([A-Za-z0-9._-]+)"),
     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)([A-Za-z0-9._-]+)"),
     # a path written as one name, as a transcript folder is
-    re.compile(r"(?<![A-Za-z0-9])-Users-([A-Za-z0-9]+)-"),
+    re.compile(r"(?<![A-Za-z0-9])-Users-([A-Za-z0-9_]+)-"),
 ]
 # macOS's per-user temporary folder
 USER_TEMP = re.compile(r"/var/folders/[A-Za-z0-9_+]{2}/[A-Za-z0-9_+]{20,}")
@@ -144,6 +144,7 @@ def self_test():
             "file:///Us" + "ers/jdoe/x",
             "C:\\\\Us" + "ers\\\\jdoe",
             "-Us" + "ers-jdoe-code",
+            "-Us" + "ers-j_doe-code",
             "/var/fol" + "ders/ab/" + "c" * 30 + "/T/x",
         ],
         "email-address": [
