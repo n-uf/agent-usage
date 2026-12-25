@@ -17,7 +17,8 @@ one, and nothing here changes them.
 The three versions move independently of each other and of the library's. A change of meaning
 needs a new version and, for a record, a new folder beside `v2`. A new member does not: a reader
 ignores one it does not know, and takes one that is absent as not said. (`level`, `pace` and
-`blocker` came to `resultVersion: 1` that way, and `verifiedIdentity` to `schemaVersion: 2`.)
+`blocker` came to `resultVersion: 1` that way, and `verifiedIdentity` to both it and
+`schemaVersion: 2`.)
 
 ## Whose limits: the seat key
 
@@ -53,7 +54,8 @@ with `seatKey: null`.
 same, as above; `claimed` when it was told, or read them once. It is the writer's own word, which a
 reader cannot check, and no value is selected by it. One word stands for every window and credit in
 the record: a writer that keeps older ones beside new ones writes the weakest they came with, where
-not said is weaker than `claimed`.
+not said is weaker than `claimed`. A result says it the same way, of the records its selected windows
+and credits came from.
 
 ## Files
 
@@ -79,7 +81,7 @@ without following a link and never deleted. A program that uses the library asks
 
 | Member | Values |
 |---|---|
-| `verifiedIdentity` | `bracketed`, `claimed`. Absent: not said. A reader takes another word as not said. |
+| `verifiedIdentity` (record and result) | `bracketed`, `claimed`. Absent: not said. A reader takes another word as not said. |
 | `windows[].state` | `active`; `idle` (nothing used since the last reset: no period runs, `resetsAt` is `null`); `inapplicable` (the plan has no such meter) |
 | `windows[].cadence.kind` | `rolling`, `fixed`, `calendar_month`, `steady` |
 | `windows[].refusal` | Only while the provider refuses use: `limit_reached`, `five_hour_limit`, `weekly_limit`, `out_of_credits`, `spend_limit_reached`, `plan_not_eligible`, `other`. A reader takes another word as `other`. |

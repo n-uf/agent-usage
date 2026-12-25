@@ -22,7 +22,8 @@ use super::seat::{SeatKey, SeatKind};
 use super::verdict::{self, Blocker, Level, WindowPace};
 use super::{
     words, Cadence, CheckOutcome, CheckV2, CreditV2, MeterState, PoolBasis, PoolRef, RecordV2,
-    ThrottleScope, TimeBasis, Timestamp, WindowV2, CLOCK_SKEW_SECS, RESULT_VERSION,
+    ThrottleScope, TimeBasis, Timestamp, VerifiedIdentity, WindowV2, CLOCK_SKEW_SECS,
+    RESULT_VERSION,
 };
 use serde_json::{json, Map, Value};
 use std::cmp::Ordering;
@@ -162,6 +163,9 @@ pub struct PeekResultV1 {
     pub as_of: Timestamp,
     /// `None`: no evidence that can still be shown.
     pub snapshot: Option<SnapshotV1>,
+    /// How the writers of what is in `snapshot` knew whose it is: the weakest of their words;
+    /// `None`: there is no snapshot, or one of them did not say.
+    pub verified_identity: Option<VerifiedIdentity>,
     /// The latest per source, in source-name order.
     pub checks: Vec<CheckV2>,
     pub refresh: RefreshDisposition,
@@ -193,6 +197,9 @@ impl PeekResultV1 {
             })
         });
         m.insert("snapshot".into(), json!(snapshot));
+        if let Some(v) = self.verified_identity {
+            m.insert("verifiedIdentity".into(), json!(v.as_str()));
+        }
         m.insert(
             "checks".into(),
             self.checks.iter().map(CheckV2::to_value).collect(),
@@ -265,6 +272,7 @@ pub fn select_peek_from(
         seat_key: Some(seat_key.clone()),
         product: product.to_string(),
         as_of,
+        verified_identity: weakest_identity(&inputs, &windows, &credits),
         snapshot: (!windows.is_empty() || !credits.is_empty())
             .then_some(SnapshotV1 { windows, credits }),
         checks: select_checks(&inputs, as_of),
@@ -276,6 +284,25 @@ pub fn select_peek_from(
             || seat_key.kind() == SeatKind::Local,
         pool: select_pool(&inputs),
     }
+}
+
+/// The weakest word on identity among the records that hold something of what was selected. It is
+/// looked at after the selection, which it does not change.
+fn weakest_identity(
+    inputs: &[PeekInput],
+    windows: &[WindowView],
+    credits: &[CreditView],
+) -> Option<VerifiedIdentity> {
+    inputs
+        .iter()
+        .map(|i| i.record)
+        .filter(|r| {
+            windows.iter().any(|v| r.windows.contains(&v.window))
+                || credits.iter().any(|v| r.credits.contains(&v.credit))
+        })
+        .map(|r| r.verified_identity)
+        .min()
+        .flatten()
 }
 
 /// Until when `source` is not to be asked, a manual request included: the latest busy deadline

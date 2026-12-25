@@ -17,6 +17,7 @@ use agent_usage_model::claude::oauth_account::{
 use agent_usage_model::claude::usage;
 use agent_usage_model::v2::{
     bracket_verify_claude_among, CheckOutcome, CheckV2, SeatKey, TimeBasis, Timestamp,
+    VerifiedIdentity,
 };
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -198,8 +199,11 @@ impl ClaudeSource {
             return Collected::of_another_account(SOURCE, now);
         }
         if let Some(u) = &asked.usage {
+            let seat_key = seat.ok();
             return Collected {
-                seat_key: seat.ok(),
+                // the ids were the same before and after: that is what proved the seat
+                verified_identity: seat_key.as_ref().map(|_| VerifiedIdentity::Bracketed),
+                seat_key,
                 identity_changed: false,
                 windows: usage::windows_v2(u, &asked.locked_windows, SOURCE, TimeBasis::Capture),
                 credits: usage::credits_v2(u, SOURCE, TimeBasis::Capture),

@@ -129,6 +129,8 @@ impl AntigravitySource {
         }
         Collected {
             seat_key: seat_key(&self.home),
+            // a key of this machine's profile: nothing here says which account it is
+            verified_identity: None,
             identity_changed: false,
             windows,
             credits: Vec::new(),
