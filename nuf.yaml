@@ -1,10 +1,8 @@
-# Checks for the public, free-only nuf runner: Linux, synthetic tests only, no secrets.
-#
-# Not covered here:
-#   - the macOS static libraries, the command as it is released and their smoke tests are
-#     .github/workflows/macos.yml's (scripts/build-mac.sh, build-cli-mac.sh, smoke.sh);
-#   - `wasm` is a `cargo check` of the model crate, not the release wasm build;
-#   - the minimum supported Rust version (1.80) is tested separately: these checks use 1.100.1.
+# Checks for the public, free-only nuf runners (synthetic tests only, no secrets):
+#   - Linux (`remote-check`, `full`): leaks, rustfmt, clippy, workspace/minimal tests, and wasm check.
+#   - macOS (`remote-check-macos`, `mac-test`, `mac-libs`): macOS workspace tests plus minimal, providers,
+#     and consumer static libraries, C/Swift smoke tests, and CLI build (mirroring .github/workflows/macos.yml).
+#   - The minimum supported Rust version (1.80) is tested separately: these checks use 1.100.1.
 version: 1
 ceilings:
   total: 19m
@@ -33,3 +31,15 @@ checks:
     # what is left of the tests in a build without direct-read
     - { name: minimal-tests, run: [cargo, test, -p, agent-usage-ffi, -p, agent-usage-collect, --no-default-features, --features, agent-usage-ffi/minimal, --locked], timeout: 2m, proving: true }
     - { name: wasm, run: [cargo, check, -p, agent-usage-model, --target, wasm32-unknown-unknown, --locked], timeout: 1m, proving: true }
+  mac-test:
+    - { name: mac-tools, run: [sh, -c, 'set -eu; mkdir -p "$HOME" "$CARGO_HOME" "$RUSTUP_HOME"; tmp=$(mktemp -d /tmp/nuf-rust.XXXXXX); trap "rm -rf \"$tmp\"" EXIT; curl --proto "=https" --tlsv1.2 -fsSL --retry 3 -o "$tmp/rustup-init" "https://static.rust-lang.org/rustup/archive/1.28.2/aarch64-apple-darwin/rustup-init"; (cd "$tmp" && printf "%s  rustup-init\n" "20ef5516c31b1ac2290084199ba77dbbcaa1406c45c1d978ca68558ef5964ef5" | shasum -a 256 -c -); chmod 700 "$tmp/rustup-init"; "$tmp/rustup-init" -y --no-modify-path --profile minimal --default-toolchain 1.100.1 --target aarch64-apple-darwin; "$CARGO_HOME/bin/cargo" fetch --locked; "$CARGO_HOME/bin/rustc" --version'], timeout: 4m, proving: false }
+    - { name: mac-cargo-test, run: [cargo, test, --workspace, --locked], timeout: 4m, proving: true }
+  mac-libs:
+    - mac-tools
+    - { name: mac-build-minimal, run: [sh, -c, "AGENT_USAGE_VARIANT=minimal exec bash scripts/build-mac.sh"], timeout: 3m, proving: true }
+    - { name: mac-smoke-minimal, run: [sh, -c, "DIST_DIR=dist/mac-minimal exec bash scripts/smoke.sh"], timeout: 1m, proving: true }
+    - { name: mac-build-providers, run: [sh, -c, "AGENT_USAGE_VARIANT=providers exec bash scripts/build-mac.sh"], timeout: 3m, proving: true }
+    - { name: mac-smoke-providers, run: [sh, -c, "DIST_DIR=dist/mac-providers exec bash scripts/smoke.sh"], timeout: 1m, proving: true }
+    - { name: mac-build-consumer, run: [sh, -c, "AGENT_USAGE_VARIANT=consumer exec bash scripts/build-mac.sh"], timeout: 3m, proving: true }
+    - { name: mac-smoke-consumer, run: [sh, -c, "DIST_DIR=dist/mac-consumer exec bash scripts/smoke.sh"], timeout: 1m, proving: true }
+    - { name: mac-build-cli, run: [bash, scripts/build-cli-mac.sh], timeout: 2m, proving: true }
