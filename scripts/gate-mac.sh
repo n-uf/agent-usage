@@ -78,7 +78,9 @@ if [ "$variant" != consumer ]; then
     refuse "a module of a direct read" "$modules" "$symbols"
     refuse "words of a direct read" "$abi|$words" "$text"
     if [ "$variant" = providers ]; then
-        refuse "an HTTP or TLS crate" '4ureq|6rustls|6webpki' "$symbols"
+        # (the package rustls-webpki is the library `webpki` in a symbol; its own name and webpki-roots'
+        # are here in case that changes. ring's C and assembly have a prefix of their own.)
+        refuse "an HTTP or TLS crate" '4ureq|6rustls|6webpki|13rustls_webpki|12webpki_roots|4ring|ring_core_' "$symbols"
         for found in 6claude 5codex 11antigravity; do
             grep -F -- "19agent_usage_collect9providers$found" <<<"$symbols" >/dev/null ||
                 die "no provider module $found in the providers library's symbols"
