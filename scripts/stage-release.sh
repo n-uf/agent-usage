@@ -14,7 +14,7 @@
 set -euo pipefail
 
 me=stage-release
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$root"
 # shellcheck source=scripts/lib-mac.sh
 . "$root/scripts/lib-mac.sh"
@@ -64,8 +64,9 @@ done
 # pack_xcframework <variant> <name>: the staged library of that variant, its headers and its module
 # map as <name>.xcframework, alone in <name>.xcframework.zip, as a SwiftPM binary target wants it.
 pack_xcframework() {
-    local variant="$1" name="$2" f listed wanted
+    local variant="$1" name="$2" f listed wanted lib_id lib_path
     local in="$work/$variant" slice="$2.xcframework/macos-arm64" archive="$stage/$2.xcframework.zip"
+    local xclog="$work/$variant-xcodebuild.log" plist="$work/read/$2.xcframework/Info.plist"
     local headers=(agent_usage.h)
     if [ "$variant" = consumer ]; then headers+=(agent_usage_direct.h); fi
 
@@ -74,9 +75,11 @@ pack_xcframework() {
     cp "$stage/libagent_usage-mac-$variant.a" "$in/libagent_usage.a"
     for f in "${headers[@]}"; do cp "$include/$f" "$in/Headers/$f"; done
     cp "$include/$variant/module.modulemap" "$in/Headers/module.modulemap"
-    xcodebuild -create-xcframework -library "$in/libagent_usage.a" -headers "$in/Headers" \
-        -output "$work/out/$name.xcframework" >/dev/null ||
+    if ! xcodebuild -create-xcframework -library "$in/libagent_usage.a" -headers "$in/Headers" \
+        -output "$work/out/$name.xcframework" >"$xclog" 2>&1; then
+        cat "$xclog" >&2
         die "xcodebuild made no $name.xcframework (a new Xcode needs \`sudo xcodebuild -runFirstLaunch\` once)"
+    fi
 
     # one order, one time and one mode for every file, so that the same source gives the same sha256
     find "$work/out/$name.xcframework" -type f -exec chmod 644 {} +
@@ -102,6 +105,15 @@ pack_xcframework() {
         [ -s "$work/read/$f" ] || die "$f is empty"
         refuse_machine_paths "$work/read/$f"
     done <<<"$wanted"
+    plutil -lint -s "$plist" || die "$name.xcframework/Info.plist failed plutil -lint"
+    lib_id="$(plutil -extract AvailableLibraries.0.LibraryIdentifier raw -o - "$plist")" ||
+        die "$name.xcframework/Info.plist has no LibraryIdentifier"
+    lib_path="$(plutil -extract AvailableLibraries.0.LibraryPath raw -o - "$plist")" ||
+        die "$name.xcframework/Info.plist has no LibraryPath"
+    [ "$lib_id" = "macos-arm64" ] ||
+        die "$name.xcframework/Info.plist LibraryIdentifier is \"$lib_id\", not macos-arm64"
+    [ "$lib_path" = "libagent_usage.a" ] ||
+        die "$name.xcframework/Info.plist LibraryPath is \"$lib_path\", not libagent_usage.a"
     # (the library is the one that passed the gate above)
     same "$work/read/$slice/libagent_usage.a" "$stage/libagent_usage-mac-$variant.a"
     for f in "${headers[@]}"; do same "$work/read/$slice/Headers/$f" "$include/$f"; done
