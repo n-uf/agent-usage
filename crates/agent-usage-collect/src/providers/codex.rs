@@ -115,6 +115,8 @@ pub fn collect(folder: &Path, clock: &dyn Clock) -> Collected {
     }
     Collected {
         seat_key: seat_key(folder),
+        // a key of this machine's profile: nothing here says which account it is
+        verified_identity: None,
         identity_changed: false,
         windows,
         credits,

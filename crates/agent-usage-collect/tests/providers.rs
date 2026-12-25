@@ -12,9 +12,10 @@ use agent_usage_collect::providers::antigravity::AntigravitySource;
 use agent_usage_collect::providers::claude::{ClaudeFolder, ClaudeSource};
 use agent_usage_collect::providers::{claude, codex, discover};
 use agent_usage_collect::reader_v2::{refresh, Collected, RefreshPolicy};
+use agent_usage_collect::store_v2::read_record;
 use agent_usage_collect::wire_v2;
 use agent_usage_model::v2::{
-    seat_key, CheckOutcome, MeterState, RefreshDisposition, TimeBasis, Timestamp,
+    seat_key, CheckOutcome, MeterState, RefreshDisposition, TimeBasis, Timestamp, VerifiedIdentity,
 };
 use common::{fake_claude, FakeClock, TempDir, NOW};
 use serde_json::{json, Value};
@@ -88,6 +89,7 @@ fn a_reading_carries_the_seat_all_three_points_agree_on() {
     assert_eq!(got.check.outcome, CheckOutcome::Ok);
     let seat = seat_key("anthropic", "acct-1", Some("org-1")).unwrap();
     assert_eq!(got.seat_key, Some(seat));
+    assert_eq!(got.verified_identity, Some(VerifiedIdentity::Bracketed));
     assert_eq!(got.windows.len(), 2);
     assert!(got
         .windows
@@ -126,6 +128,7 @@ fn a_reading_nobody_can_attribute_is_the_callers_own() {
         let got = h.collect();
         assert_eq!(got.check.outcome, CheckOutcome::Ok, "{name}");
         assert_eq!(got.seat_key, None, "{name}");
+        assert_eq!(got.verified_identity, None, "{name}");
         assert!(!got.identity_changed, "{name}");
         assert!(!got.windows.is_empty(), "{name}: to show locally");
     }
@@ -209,6 +212,7 @@ fn a_claude_refresh_without_a_proven_seat_files_nothing() {
             } else {
                 assert_eq!(got["degraded"], Value::Null, "{name}: {got}");
                 assert_eq!(got["seatKey"], Value::Null, "{name}");
+                assert_eq!(got.get("verifiedIdentity"), None, "{name}");
                 assert_eq!(got["automatedActionAllowed"], false, "{name}");
                 assert_eq!(got["snapshot"]["windows"][0]["used"], "33", "{name}");
             }
@@ -403,6 +407,7 @@ fn an_old_session_is_as_old_as_its_event_however_often_it_is_found() {
     let got = collect_codex(&h, NOW);
     let seat = got.seat_key.unwrap();
     assert!(seat.as_str().starts_with("openai/local-"), "no id is known");
+    assert_eq!(got.verified_identity, None);
     assert!(!format!("{:?}", (got.windows, got.credits)).contains("ann"));
 }
 
@@ -433,6 +438,10 @@ fn a_scan_through_the_exchange_moves_the_check_and_not_the_value() {
         )
         .unwrap();
         assert_eq!(got.result.checks[0].checked_at.epoch(), NOW + later);
+        // nobody read an account's ids, and neither the file nor the answer says otherwise
+        assert_eq!(got.to_value().get("verifiedIdentity"), None);
+        let filed = read_record(&h.path().join("root"), &seat, "codex").unwrap();
+        assert_eq!(filed.to_value().get("verifiedIdentity"), None);
         ages.push(got.result.snapshot.unwrap().windows[0].age_seconds);
     }
     assert_eq!(ages, [3600, 4200]);
@@ -603,6 +612,7 @@ fn what_agy_has_left_becomes_what_is_used() {
     );
     let seat = got.seat_key.clone().unwrap();
     assert!(seat.as_str().starts_with("google/local-"), "no id is known");
+    assert_eq!(got.verified_identity, None);
     assert!(!format!("{got:?}").to_lowercase().contains("ann"));
     let note = |n: &str| fs::read_to_string(dir.path().join(n)).unwrap();
     assert_eq!(note("args.txt"), "usage --json ");
@@ -725,6 +735,11 @@ fn a_refresh_as_json_from_folder_to_result() {
     let seen = wire_v2::peek(&peek).unwrap();
     assert_eq!(seen["snapshot"]["windows"][0]["used"], "33");
     assert_eq!(seen["refresh"], "not_requested");
+    // the ids were read before and after: the file says so, and so do both answers
+    let filed: Value = serde_json::from_slice(&files(&root)[0].1).unwrap();
+    for v in [&filed, &got, &seen] {
+        assert_eq!(v["verifiedIdentity"], "bracketed", "{v}");
+    }
     // the caller thinks of another seat than the folder is on
     let mut other = request.clone();
     other["seatKey"] = json!("anthropic/s-0000000000000000");

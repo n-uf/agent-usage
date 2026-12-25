@@ -27,6 +27,10 @@
         { "type": "null" }
       ]
     },
+    "verifiedIdentity": {
+      "description": "How the writers of the selected windows and credits knew whose they are: the weakest word of the records those came from. Absent: one of them did not say, nothing is selected, or the library predates it. The writers' own word: nothing is selected by it.",
+      "enum": ["bracketed", "claimed"]
+    },
     "checks": {
       "description": "The latest per source, in source-name order. nextTryAt is the deadline in force for that source, whichever check it came from, capped as far as its writer is believed.",
       "type": "array",

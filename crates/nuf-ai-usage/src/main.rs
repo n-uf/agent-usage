@@ -274,6 +274,7 @@ fn peek(s: &Subject, r: &Read, roots: &Roots) -> Result<PeekResultV1, String> {
             product: s.product.to_string(),
             as_of,
             snapshot: None,
+            verified_identity: None,
             checks: Vec::new(),
             refresh: RefreshDisposition::NotRequested,
             blocker: None,

@@ -95,6 +95,9 @@ char *au_v2_local_seat_key(const char *request_json);
  *            "blocker"          null, or the main limit that stops the seat now: { "window":
  *                               "five_hour" | "weekly", "reason": "full" | "refused", "refusal",
  *                               "resetsAt", "also", "freshness" }, unknown members absent
+ *          "verifiedIdentity" is how the writers of what is shown knew whose it is: "bracketed" (the
+ *          account's ids were the same before and after the measurement) or "claimed". Absent when
+ *          one of them did not say.
  */
 char *au_v2_peek(const char *request_json);
 

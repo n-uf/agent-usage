@@ -66,6 +66,7 @@ fn measured(clock: &dyn Clock, used: &str) -> Collected {
     let now = Timestamp::from_epoch(clock.now()).unwrap();
     Collected {
         seat_key: Some(seat()),
+        verified_identity: None,
         identity_changed: false,
         windows: vec![weekly(used, now, SOURCE)],
         credits: Vec::new(),
@@ -461,6 +462,46 @@ fn a_record_says_no_more_of_its_identity_than_its_weakest_measurement() {
     // and once nothing older is left it is what the new ones came with
     let both = [from(SOURCE, -40.0), from("status_line", -40.0)].concat();
     assert_eq!(see(both, vec![], Some(Bracketed)), (2, Some(Bracketed)));
+}
+
+#[test]
+fn a_refresh_files_and_shows_how_the_source_knew_the_account() {
+    let clock = FakeClock::new(NOW);
+    for word in [
+        Some(VerifiedIdentity::Bracketed),
+        Some(VerifiedIdentity::Claimed),
+        None,
+    ] {
+        let m = Machine::new("identity-refresh");
+        let policy = RefreshPolicy {
+            manual: true,
+            ..m.policy()
+        };
+        let shown = |v: &Value| v.get("verifiedIdentity").cloned();
+        let said = word.map(|w| json!(w.as_str()));
+        clock.set(NOW);
+        let got = m.refresh(&policy, &*clock, || Collected {
+            verified_identity: word,
+            ..measured(&*clock, "62")
+        });
+        assert!(got.published);
+        assert_eq!(shown(&got.to_value()), said);
+        let filed = || read_record(&m.own(), &seat(), PRODUCT).unwrap();
+        assert_eq!(shown(&filed().to_value()), said);
+        // whoever looks at it sees it, this program and another
+        for (owner, peers) in [(Some(m.own()), vec![]), (None, vec![m.own()])] {
+            let got = peek(&Roots { owner, peers }, &seat(), PRODUCT, at(10.0), 300);
+            assert_eq!(shown(&got.to_value()), said);
+        }
+        // an attempt that gave nothing takes nothing from what is there
+        clock.set(NOW + 60.0);
+        let got = m.refresh(&policy, &*clock, || {
+            Collected::failed(CheckV2::new(SOURCE, CheckOutcome::Offline, at(60.0)))
+        });
+        assert_eq!(got.result.refresh, RefreshDisposition::Failed);
+        assert_eq!(shown(&got.to_value()), said);
+        assert_eq!(filed().verified_identity, word);
+    }
 }
 
 #[test]

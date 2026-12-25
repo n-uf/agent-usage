@@ -130,6 +130,71 @@ fn how_the_writer_knew_the_account_is_said_or_left_out() {
     assert!(VerifiedIdentity::Claimed < VerifiedIdentity::Bracketed);
 }
 
+#[test]
+fn a_result_says_the_weakest_word_of_the_records_it_is_from() {
+    use VerifiedIdentity::{Bracketed, Claimed};
+    let schemas = Schemas::load();
+    let seat = SeatKey::parse("anthropic/s-9de432187002a1d3").unwrap();
+    let then = 1_798_016_400.0;
+    // one meter each, so that both records are in the result
+    let record = |at: f64, weekly: bool, word| {
+        let mut u = Usage::empty(at, Source::Endpoint);
+        if weekly {
+            u.weekly = Some(40.0);
+            u.weekly_resets = Some(then + 86_400.0);
+        } else {
+            u.five_hour = Some(20.0);
+            u.five_hour_resets = Some(then + 3_600.0);
+        }
+        let mut r = RecordV2::new(seat.clone(), "claude");
+        r.windows = windows_v2(&u, &[], "claude_code", TimeBasis::Capture);
+        r.windows.retain(|w| (w.id == "weekly") == weekly);
+        assert_eq!(r.windows.len(), 1);
+        r.verified_identity = word;
+        r
+    };
+    let as_of = Timestamp::from_epoch(then + 60.0).unwrap();
+    let word_of = |records: &[RecordV2]| {
+        let mut words: Vec<_> = orders(records)
+            .iter()
+            .map(|order| {
+                let got = select_peek(order, &seat, "claude", as_of, 300);
+                let v = got.to_value();
+                assert_eq!(schemas.problems("result.schema.json#", &v), [""; 0]);
+                assert_eq!(schemas.unlisted("result.schema.json#", &v), [""; 0]);
+                let word = got.verified_identity.map(VerifiedIdentity::as_str);
+                assert_eq!(v.get("verifiedIdentity").and_then(Value::as_str), word);
+                got.verified_identity
+            })
+            .collect();
+        words.dedup();
+        assert_eq!(words.len(), 1, "the order of the records changed it");
+        words[0]
+    };
+    let five = |word| record(then, false, word);
+    let week = |word| record(then, true, word);
+    assert_eq!(word_of(&[five(Some(Bracketed))]), Some(Bracketed));
+    assert_eq!(word_of(&[five(None)]), None);
+    for (a, b, weakest) in [
+        (Some(Bracketed), Some(Bracketed), Some(Bracketed)),
+        (Some(Bracketed), Some(Claimed), Some(Claimed)),
+        (Some(Bracketed), None, None),
+    ] {
+        assert_eq!(word_of(&[five(a), week(b)]), weakest);
+    }
+    // a record that nothing was taken from has no say, whichever way it would go
+    let older = |word| record(then - 60.0, false, word);
+    assert_eq!(
+        word_of(&[five(Some(Bracketed)), older(None)]),
+        Some(Bracketed)
+    );
+    assert_eq!(word_of(&[five(None), older(Some(Bracketed))]), None);
+    // and with nothing to show there is nothing to say it of
+    let mut empty = RecordV2::new(seat.clone(), "claude");
+    empty.verified_identity = Some(Bracketed);
+    assert_eq!(word_of(&[empty]), None);
+}
+
 struct Case {
     seat: SeatKey,
     product: String,

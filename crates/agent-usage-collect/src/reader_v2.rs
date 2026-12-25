@@ -22,7 +22,7 @@ use agent_usage_model::v2::seat::is_slug;
 use agent_usage_model::v2::select::{Origin, PeekInput, PeekResultV1, RefreshDisposition};
 use agent_usage_model::v2::{
     select_peek_from, throttle_until, CheckOutcome, CheckV2, CreditV2, MeterState, PoolRef,
-    RecordV2, SeatKey, SeatKind, Timestamp, WindowV2, CLOCK_SKEW_SECS,
+    RecordV2, SeatKey, SeatKind, Timestamp, VerifiedIdentity, WindowV2, CLOCK_SKEW_SECS,
 };
 use std::collections::BTreeSet;
 use std::io;
@@ -411,6 +411,9 @@ impl RefreshPolicy {
 pub struct Collected {
     /// Whose the measurements are, when the source could show it; `None`: not attributed.
     pub seat_key: Option<SeatKey>,
+    /// How the source knew that, for the record; `None`: it does not say. Of measurements alone: an
+    /// attempt that gave none has none.
+    pub verified_identity: Option<VerifiedIdentity>,
     /// The source saw the account change under it, or answered for another one than was asked
     /// about. Then there is no measurement, and the attempt says nothing about either seat.
     pub identity_changed: bool,
@@ -426,6 +429,7 @@ impl Collected {
     pub fn failed(check: CheckV2) -> Collected {
         Collected {
             seat_key: None,
+            verified_identity: None,
             identity_changed: false,
             windows: Vec::new(),
             credits: Vec::new(),
@@ -597,6 +601,7 @@ where
     }
 
     let mut fresh = RecordV2::new(seat_key.clone(), product);
+    fresh.verified_identity = got.verified_identity;
     fresh.windows = got.windows;
     fresh.credits = got.credits;
     fresh.checks = vec![got.check];

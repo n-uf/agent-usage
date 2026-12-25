@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
     snprintf(request, sizeof request,
              "{\"now\": " NOW ", \"ownerRoot\": \"%s\", \"identity\": {\"verifiedSeatKey\": \"" SEAT "\"}, \"record\": {"
              "\"schemaVersion\": 2, \"producerVersion\": \"1.0\", \"vendor\": \"anthropic\", \"product\": \"claude\","
-             "\"seatKey\": \"" SEAT "\", \"credits\": [],"
+             "\"seatKey\": \"" SEAT "\", \"verifiedIdentity\": \"claimed\", \"credits\": [],"
              "\"checks\": [{\"source\": \"subscription_api\", \"outcome\": \"ok\", \"checkedAt\": \"" MEASURED "\"}],"
              "\"windows\": [{\"id\": \"weekly\", \"scope\": \"all\", \"cadence\": {\"kind\": \"fixed\", \"seconds\": 604800},"
              "\"state\": \"active\", \"unit\": \"percent\", \"used\": \"62\", \"limit\": \"100\", \"remaining\": \"38\","
@@ -78,6 +78,7 @@ int main(int argc, char **argv) {
     /* six days and three minutes of the week are gone, and 62 percent of the limit */
     check(has(r, "\"level\":\"amber\"") && has(r, "\"verdict\":\"spare\"") && has(r, "\"blocker\":null"),
           "and with what it means", r);
+    check(has(r, "\"verifiedIdentity\":\"claimed\""), "and with how its writer knew the account", r);
     printf("%s\n", r);
     au_free(r);
 
