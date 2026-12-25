@@ -13,10 +13,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch or pull request replaces the run still going.
+# A newer push to the same branch or pull request replaces the run still going, except on main,
+# where a run that started is let finish.
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: never
@@ -29,7 +30,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
 

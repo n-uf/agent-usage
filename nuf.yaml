@@ -7,7 +7,7 @@
 #   - the minimum supported Rust version (1.80) is tested separately: these checks use 1.100.1.
 version: 1
 ceilings:
-  total: 19m
+  total: 20m
 env:
   CI: "1"
   PATH: "/tmp/nuf-cargo/bin:/usr/bin:/bin"
@@ -18,6 +18,8 @@ env:
 checks:
   full:
     # (the steps' times add up to the total above)
+    # no key, person's path or address in a tracked file; needs no toolchain, so it fails first
+    - { name: leaks, run: [python3, -I, -B, scripts/leak-scan.py, --all], timeout: 1m, proving: true }
     - { name: tools, run: [sh, scripts/nuf-rust.sh], timeout: 3m, proving: false }
     - { name: fmt, run: [cargo, fmt, --all, --check], timeout: 1m, proving: true }
     - { name: lint, run: [cargo, clippy, --workspace, --all-targets, --all-features, --locked, --, -D, warnings], timeout: 3m, proving: true }
