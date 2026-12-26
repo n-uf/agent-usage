@@ -14,7 +14,7 @@
 set -euo pipefail
 
 me=stage-release
-root="$(cd "$(dirname "$0")/.." && pwd -P)"
+root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 # shellcheck source=scripts/lib-mac.sh
 . "$root/scripts/lib-mac.sh"
@@ -80,6 +80,7 @@ pack_xcframework() {
         cat "$xclog" >&2
         die "xcodebuild made no $name.xcframework (a new Xcode needs \`sudo xcodebuild -runFirstLaunch\` once)"
     fi
+    cat "$xclog" >&2
 
     # one order, one time and one mode for every file, so that the same source gives the same sha256
     find "$work/out/$name.xcframework" -type f -exec chmod 644 {} +
