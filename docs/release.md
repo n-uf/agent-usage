@@ -64,28 +64,25 @@ they were built in, nor on the time.
 
 ## Where the files came from
 
-A release's files are attested with
-[`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance): a signed
-statement of which commit and which workflow run made each of them. The step goes in the job that
-built them, after `scripts/stage-release.sh` and before anything is uploaded:
+`.github/workflows/release.yml` makes a release. A pushed `v*` tag starts it, and nothing else does.
+In one job, it:
 
-```yaml
-permissions:
-  contents: write      # the release
-  id-token: write      # the signature
-  attestations: write  # where the statement is kept
+1. stops before building anything unless the tag is `v<major>.<minor>.<patch>` with the version in
+   `Cargo.toml`, its commit is on `main`, and it has no GitHub Release yet. If it cannot tell
+   whether there is one, it stops too;
+2. runs `scripts/leak-scan.py`, the tests, the builds and smoke tests above, and
+   `scripts/stage-release.sh`;
+3. attests the files with
+   [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance): a signed
+   statement of which commit and which workflow run made each of them. It is given
+   `dist/release/SHA256SUMS`, which names every other asset, so one step covers them all;
+4. publishes the GitHub Release with everything in `dist/release/`.
 
-steps:
-  # ... the builds, then scripts/stage-release.sh
-  - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-    with:
-      subject-checksums: dist/release/SHA256SUMS
-```
+A step that fails ends the run, so no release is published without its attestation. `macos.yml` does
+none of this: it runs for pull requests, publishes nothing and has `contents: read` alone.
 
-`SHA256SUMS` names every other asset, so one step covers them all. `macos.yml` does not do this: it
-runs for pull requests, publishes nothing and has `contents: read` alone. No workflow here makes a
-release yet, and the releases up to 0.3.0 have no attestation. Files built on somebody's own machine
-cannot have one.
+Releases from 0.4.0 on have an attestation. 0.1.0 to 0.3.0 were made before this workflow and have
+none. Files built on somebody's own machine cannot have one.
 
 Anyone can check a file from a release that has it:
 

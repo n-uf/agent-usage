@@ -1,0 +1,115 @@
+name: Release
+
+# Makes the GitHub Release of a version tag: the tests, builds and gates of macos.yml, then
+# scripts/stage-release.sh, a signed statement of where the files came from, and the release with
+# those files. Only a pushed `v*` tag starts it, and it stops before building anything unless the
+# tag is this source's version, on main, and not released yet. See docs/release.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write      # the release
+  id-token: write      # the signature
+  attestations: write  # where the statement is kept
+
+# A release that started is let finish.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  # as macos.yml and scripts/nuf-rust.sh have it: one toolchain for every check
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  release:
+    # Apple silicon: the libraries and the command are for arm64 alone
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          # the whole history: whether the tag is on main is read from it
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag is this version, on main, and not released yet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          die() { echo "::error::$*"; exit 1; }
+
+          [ "$GITHUB_REF_TYPE" == "tag" ] || die "$GITHUB_REF is not a tag"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            die "$GITHUB_REF_NAME is not v<major>.<minor>.<patch>"
+
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          [ "v${version}" == "${GITHUB_REF_NAME}" ] ||
+            die "the tag is $GITHUB_REF_NAME, but Cargo.toml has version $version"
+
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            die "$GITHUB_SHA is not on main"
+
+          # Only the answer "release not found" lets it go on: a lookup that failed says nothing.
+          if found="$(gh release view "$GITHUB_REF_NAME" 2>&1)"; then
+            die "$GITHUB_REF_NAME is released already"
+          fi
+          [ "$found" == "release not found" ] ||
+            die "could not tell whether $GITHUB_REF_NAME is released: $found"
+
+      # needs no toolchain, so it fails first
+      - name: No key, person's path or address in a tracked file
+        run: python3 scripts/leak-scan.py --all
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-apple-darwin
+          rustup default "$RUST_VERSION"
+          cargo --version
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+
+      # the parts that only macOS has: posix_spawn, confstr, the lock folder
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Minimal library, its symbol gate and home-path check
+        run: AGENT_USAGE_VARIANT=minimal scripts/build-mac.sh
+
+      - name: Minimal library from C and Swift
+        run: DIST_DIR=dist/mac-minimal scripts/smoke.sh
+
+      - name: Providers library, its symbol gate and home-path check
+        run: AGENT_USAGE_VARIANT=providers scripts/build-mac.sh
+
+      - name: Providers library from C and Swift
+        run: DIST_DIR=dist/mac-providers scripts/smoke.sh
+
+      - name: Consumer library, its symbol gate and home-path check
+        run: AGENT_USAGE_VARIANT=consumer scripts/build-mac.sh
+
+      - name: Consumer library from C and Swift
+        run: DIST_DIR=dist/mac-consumer scripts/smoke.sh
+
+      - name: Command, without a path of this machine
+        run: scripts/build-cli-mac.sh
+
+      - name: The release's files, the XCFrameworks among them, checked once more, and their sums
+        run: scripts/stage-release.sh
+
+      # SHA256SUMS names every other file, so this covers them all
+      - name: Signed statement of which commit and run made the files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/release/SHA256SUMS
+
+      - name: The GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/release/* --verify-tag --title "agent-usage ${GITHUB_REF_NAME#v}" --generate-notes
